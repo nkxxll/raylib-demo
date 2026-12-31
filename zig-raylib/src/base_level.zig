@@ -8,6 +8,7 @@ const rl = @import("raylib.zig");
 const SAMPLE_SIZE = 10.0;
 const STOP_SPEED = 0.35;
 const FRICTION = 0.8;
+const BUMPER_BOOST = 1.45;
 
 pub const BaseLevel = struct {
     gpa: std.mem.Allocator,
@@ -26,6 +27,7 @@ pub const BaseLevel = struct {
     cell_height: f32,
     worm_hole_radius: f32,
     worm_hole_jump: bool,
+    bumper_radius: f32,
 
     const Self = @This();
 
@@ -56,6 +58,7 @@ pub const BaseLevel = struct {
             .cell_height = LevelParser.cellHeight(height),
             .worm_hole_radius = radius,
             .worm_hole_jump = false,
+            .bumper_radius = cell_width * 0.55,
         };
     }
 
@@ -117,6 +120,7 @@ pub const BaseLevel = struct {
         self.wormHoleJump();
         v = self.wallCollision(v);
         v = self.obstacleCollision(v);
+        v = self.bumperCollision(v);
         return v;
     }
 
@@ -211,10 +215,39 @@ pub const BaseLevel = struct {
         return v;
     }
 
+    fn bumperCollision(self: *Self, velocity: rl.Vector2) rl.Vector2 {
+        var v = velocity;
+        for (self.level.bumpers) |bumper| {
+            if (!rl.CheckCollisionCircles(self.golf_ball, self.golf_radius, bumper, self.bumper_radius)) continue;
+            var dx = self.golf_ball.x - bumper.x;
+            var dy = self.golf_ball.y - bumper.y;
+            var dist = @sqrt(dx * dx + dy * dy);
+            if (dist < 0.001) {
+                dx = 1;
+                dy = 0;
+                dist = 1;
+            }
+            const nx = dx / dist;
+            const ny = dy / dist;
+            const min_dist = self.golf_radius + self.bumper_radius;
+            self.golf_ball.x = bumper.x + nx * min_dist;
+            self.golf_ball.y = bumper.y + ny * min_dist;
+            const closing = v.x * nx + v.y * ny;
+            if (closing < 0) {
+                v.x -= 2 * closing * nx;
+                v.y -= 2 * closing * ny;
+                v.x *= BUMPER_BOOST;
+                v.y *= BUMPER_BOOST;
+            }
+        }
+        return v;
+    }
+
     pub fn draw(self: *const Self, graphics: *const Graphics) void {
         rl.ClearBackground(rl.GREEN);
         self.drawGrass(graphics);
         self.drawObstacles(graphics);
+        self.drawBumpers(graphics);
         self.drawWormHoles(graphics);
         self.drawHole(graphics);
         self.drawBall(graphics);
@@ -262,6 +295,13 @@ pub const BaseLevel = struct {
         }
     }
 
+    fn drawBumpers(self: *const Self, graphics: *const Graphics) void {
+        const size = self.bumper_radius * 2.2;
+        for (self.level.bumpers) |bumper| {
+            Graphics.drawCentered(graphics.bumper, bumper, size, size, 0);
+        }
+    }
+
     fn drawObstacles(self: *const Self, graphics: *const Graphics) void {
         for (self.level.obstacles) |obstacle| {
             Graphics.drawTile(graphics.wall, obstacle.x, obstacle.y, self.cell_width, self.cell_height);
@@ -286,6 +326,9 @@ pub const BaseLevel = struct {
 
     fn drawCount(self: *const Self) void {
         drawHudText(rl.TextFormat("Count: %d", self.count), 10, 10);
+        if (self.level.bumpers.len > 0) {
+            drawHudText("Bumpers", 10, 58);
+        }
     }
 
     fn drawFPS() void {
