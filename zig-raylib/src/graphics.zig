@@ -1,0 +1,80 @@
+const rl = @import("raylib.zig");
+
+const grass_a_png = @embedFile("../assets/grass_a.png");
+const grass_b_png = @embedFile("../assets/grass_b.png");
+const wall_png = @embedFile("../assets/wall.png");
+const ball_png = @embedFile("../assets/ball.png");
+const hole_png = @embedFile("../assets/hole.png");
+const flag_png = @embedFile("../assets/flag.png");
+const wormhole_png = @embedFile("../assets/wormhole.png");
+
+pub const Graphics = struct {
+    grass: [2]rl.Texture2D,
+    wall: rl.Texture2D,
+    ball: rl.Texture2D,
+    hole: rl.Texture2D,
+    flag: rl.Texture2D,
+    wormhole: rl.Texture2D,
+
+    const Self = @This();
+
+    pub fn init() !Self {
+        return .{
+            .grass = .{ try loadTexture(grass_a_png), try loadTexture(grass_b_png) },
+            .wall = try loadTexture(wall_png),
+            .ball = try loadTexture(ball_png),
+            .hole = try loadTexture(hole_png),
+            .flag = try loadTexture(flag_png),
+            .wormhole = try loadTexture(wormhole_png),
+        };
+    }
+
+    pub fn deinit(self: *Self) void {
+        for (self.grass) |texture| rl.UnloadTexture(texture);
+        rl.UnloadTexture(self.wall);
+        rl.UnloadTexture(self.ball);
+        rl.UnloadTexture(self.hole);
+        rl.UnloadTexture(self.flag);
+        rl.UnloadTexture(self.wormhole);
+        self.* = undefined;
+    }
+
+    pub fn drawTile(texture: rl.Texture2D, x: f32, y: f32, width: f32, height: f32) void {
+        drawSprite(texture, .{
+            .x = x,
+            .y = y,
+            .width = width,
+            .height = height,
+        }, .{ .x = 0, .y = 0 }, 0);
+    }
+
+    pub fn drawCentered(texture: rl.Texture2D, center: rl.Vector2, width: f32, height: f32, rotation: f32) void {
+        drawSprite(texture, .{
+            .x = center.x,
+            .y = center.y,
+            .width = width,
+            .height = height,
+        }, .{ .x = width / 2, .y = height / 2 }, rotation);
+    }
+};
+
+fn loadTexture(bytes: []const u8) !rl.Texture2D {
+    const image = rl.LoadImageFromMemory(".png", bytes.ptr, @intCast(bytes.len));
+    if (image.data == null) return error.TextureLoadFailed;
+    defer rl.UnloadImage(image);
+
+    const texture = rl.LoadTextureFromImage(image);
+    if (texture.id == 0) return error.TextureLoadFailed;
+    rl.SetTextureFilter(texture, rl.TEXTURE_FILTER_POINT);
+    return texture;
+}
+
+fn drawSprite(texture: rl.Texture2D, dest: rl.Rectangle, origin: rl.Vector2, rotation: f32) void {
+    const source = rl.Rectangle{
+        .x = 0,
+        .y = 0,
+        .width = @floatFromInt(texture.width),
+        .height = @floatFromInt(texture.height),
+    };
+    rl.DrawTexturePro(texture, source, dest, origin, rotation, rl.WHITE);
+}

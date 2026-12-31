@@ -2,11 +2,9 @@ const std = @import("std");
 const Action = @import("app_state.zig").Action;
 const LevelParser = @import("level_parser.zig");
 const levels = @import("levels.zig");
+const Graphics = @import("graphics.zig").Graphics;
 const rl = @import("raylib.zig");
 
-const GOLF_BALL_COLOR = rl.GRAY;
-const HOLE_COLOR = rl.BLUE;
-const WORM_HOLE_COLOR = rl.PURPLE;
 const SAMPLE_SIZE = 10.0;
 const STOP_SPEED = 0.35;
 const FRICTION = 0.8;
@@ -213,14 +211,35 @@ pub const BaseLevel = struct {
         return v;
     }
 
-    pub fn draw(self: *const Self) void {
-        rl.ClearBackground(rl.RAYWHITE);
-        self.drawWormHoles();
+    pub fn draw(self: *const Self, graphics: *const Graphics) void {
+        rl.ClearBackground(rl.GREEN);
+        self.drawGrass(graphics);
+        self.drawObstacles(graphics);
+        self.drawWormHoles(graphics);
+        self.drawHole(graphics);
+        self.drawBall(graphics);
+        self.drawAim();
         self.drawCount();
         drawFPS();
-        self.drawObstacles();
-        self.drawAim();
-        self.drawEntities();
+    }
+
+    fn drawGrass(self: *const Self, graphics: *const Graphics) void {
+        const columns: usize = @intFromFloat(@ceil(@as(f32, @floatFromInt(self.width)) / self.cell_width));
+        const rows: usize = @intFromFloat(@ceil(@as(f32, @floatFromInt(self.height)) / self.cell_height));
+        var row: usize = 0;
+        while (row < rows) : (row += 1) {
+            var column: usize = 0;
+            while (column < columns) : (column += 1) {
+                const texture = graphics.grass[(row + column) % graphics.grass.len];
+                Graphics.drawTile(
+                    texture,
+                    @as(f32, @floatFromInt(column)) * self.cell_width,
+                    @as(f32, @floatFromInt(row)) * self.cell_height,
+                    self.cell_width,
+                    self.cell_height,
+                );
+            }
+        }
     }
 
     fn drawAim(self: *const Self) void {
@@ -234,33 +253,48 @@ pub const BaseLevel = struct {
         rl.DrawLineV(self.golf_ball, aim, rl.RED);
     }
 
-    fn drawWormHoles(self: *const Self) void {
+    fn drawWormHoles(self: *const Self, graphics: *const Graphics) void {
         if (self.level.worm_holes) |worm_holes| {
-            rl.DrawCircleV(worm_holes.entry, self.worm_hole_radius, WORM_HOLE_COLOR);
-            rl.DrawCircleV(worm_holes.exit, self.worm_hole_radius, WORM_HOLE_COLOR);
+            const size = self.cell_width * 1.45;
+            const spin = @as(f32, @floatCast(rl.GetTime())) * 55.0;
+            Graphics.drawCentered(graphics.wormhole, worm_holes.entry, size, size, spin);
+            Graphics.drawCentered(graphics.wormhole, worm_holes.exit, size, size, -spin);
         }
     }
 
-    fn drawObstacles(self: *const Self) void {
+    fn drawObstacles(self: *const Self, graphics: *const Graphics) void {
         for (self.level.obstacles) |obstacle| {
-            rl.DrawRectangleV(obstacle, .{
-                .x = self.cell_width,
-                .y = self.cell_height,
-            }, rl.BLACK);
+            Graphics.drawTile(graphics.wall, obstacle.x, obstacle.y, self.cell_width, self.cell_height);
         }
+    }
+
+    fn drawHole(self: *const Self, graphics: *const Graphics) void {
+        const hole_size = self.cell_width * 1.05;
+        Graphics.drawCentered(graphics.hole, self.hole_pos, hole_size, hole_size, 0);
+        const flag_height = self.cell_height * 2.1;
+        const flag_width = self.cell_width * 1.15;
+        Graphics.drawCentered(graphics.flag, .{
+            .x = self.hole_pos.x + flag_width * 0.12,
+            .y = self.hole_pos.y - flag_height * 0.42,
+        }, flag_width, flag_height, 0);
+    }
+
+    fn drawBall(self: *const Self, graphics: *const Graphics) void {
+        const size = self.cell_width * 0.82;
+        Graphics.drawCentered(graphics.ball, self.golf_ball, size, size, 0);
     }
 
     fn drawCount(self: *const Self) void {
-        rl.DrawText(rl.TextFormat("Count: %d", self.count), 10, 10, 10, rl.BLACK);
+        drawHudText(rl.TextFormat("Count: %d", self.count), 10, 10);
     }
 
     fn drawFPS() void {
-        rl.DrawText(rl.TextFormat("Fps: %d", rl.GetFPS()), 10, 25, 10, rl.BLACK);
+        drawHudText(rl.TextFormat("Fps: %d", rl.GetFPS()), 10, 34);
     }
 
-    fn drawEntities(self: *const Self) void {
-        rl.DrawCircleV(self.golf_ball, self.golf_radius, GOLF_BALL_COLOR);
-        rl.DrawCircleV(self.hole_pos, self.hole_radius, HOLE_COLOR);
+    fn drawHudText(text: [*:0]const u8, x: i32, y: i32) void {
+        rl.DrawText(text, x + 1, y + 1, 20, rl.BLACK);
+        rl.DrawText(text, x, y, 20, rl.WHITE);
     }
 
     pub fn deinit(self: *Self) void {

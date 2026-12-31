@@ -4,6 +4,7 @@ const Action = @import("app_state.zig").Action;
 const Choose = @import("choose.zig").Choose;
 const Demo = @import("demo.zig").Demo;
 const BaseLevel = @import("base_level.zig").BaseLevel;
+const Graphics = @import("graphics.zig").Graphics;
 const levels = @import("levels.zig");
 const rl = @import("raylib.zig");
 
@@ -17,6 +18,7 @@ pub const App = struct {
     choose: Choose,
     demo: Demo,
     level: ?BaseLevel,
+    graphics: ?Graphics,
 
     const Self = @This();
 
@@ -28,6 +30,7 @@ pub const App = struct {
             .choose = .{},
             .demo = try Demo.init(gpa, io, WIDTH, HEIGHT),
             .level = null,
+            .graphics = null,
         };
     }
 
@@ -71,7 +74,9 @@ pub const App = struct {
         switch (self.screen) {
             .choose => Choose.draw(),
             .demo => self.demo.draw(),
-            .level => if (self.level) |level| level.draw(),
+            .level => if (self.level) |level| {
+                if (self.graphics) |*graphics| level.draw(graphics);
+            },
         }
     }
 
@@ -79,6 +84,12 @@ pub const App = struct {
         rl.InitWindow(WIDTH, HEIGHT, "Application");
         defer rl.CloseWindow();
         rl.SetTargetFPS(60);
+
+        self.graphics = try Graphics.init();
+        defer {
+            if (self.graphics) |*graphics| graphics.deinit();
+            self.graphics = null;
+        }
 
         while (!rl.WindowShouldClose()) {
             try self.tick();
