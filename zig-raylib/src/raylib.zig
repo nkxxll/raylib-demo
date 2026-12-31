@@ -1,6 +1,4 @@
-const c = @cImport({
-    @cInclude("raylib.h");
-});
+const c = @import("c");
 
 pub const Vector2 = c.Vector2;
 
