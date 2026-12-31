@@ -32,6 +32,7 @@ pub const EndDrawing = c.EndDrawing;
 pub const GetMousePosition = c.GetMousePosition;
 pub const IsMouseButtonPressed = c.IsMouseButtonPressed;
 pub const IsMouseButtonReleased = c.IsMouseButtonReleased;
+pub const IsMouseButtonDown = c.IsMouseButtonDown;
 pub const TextFormat = c.TextFormat;
 pub const WindowShouldClose = c.WindowShouldClose;
 pub const GetFPS = c.GetFPS;

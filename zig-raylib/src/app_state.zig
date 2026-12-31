@@ -1,7 +1,12 @@
-pub const AppState = enum {
+pub const Screen = union(enum) {
     choose,
     demo,
-    base_level,
-    level_two,
-    level_three,
+    level: usize,
+};
+
+pub const Action = union(enum) {
+    stay,
+    menu,
+    demo,
+    level: usize,
 };
