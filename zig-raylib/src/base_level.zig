@@ -8,6 +8,7 @@ const rl = @import("raylib.zig");
 const SAMPLE_SIZE = 10.0;
 const STOP_SPEED = 0.35;
 const FRICTION = 0.8;
+const WIND_ACCEL = 1.6;
 
 pub const BaseLevel = struct {
     gpa: std.mem.Allocator,
@@ -79,6 +80,7 @@ pub const BaseLevel = struct {
         } else {
             self.golf_ball_velocity = self.tickSubstep(self.golf_ball_velocity);
         }
+        self.golf_ball_velocity = self.applyWind(self.golf_ball_velocity);
 
         if (self.finishTick()) return .menu;
         return .stay;
@@ -154,6 +156,31 @@ pub const BaseLevel = struct {
         return true;
     }
 
+    fn applyWind(self: *const Self, velocity: rl.Vector2) rl.Vector2 {
+        if (velocityLength(velocity) <= STOP_SPEED) return velocity;
+        var v = velocity;
+        var pushed = false;
+        for (self.level.wind) |lane| {
+            const rect = rl.Rectangle{
+                .x = lane.tile.x,
+                .y = lane.tile.y,
+                .width = self.cell_width,
+                .height = self.cell_height,
+            };
+            if (!rl.CheckCollisionCircleRec(self.golf_ball, self.golf_radius, rect)) continue;
+            pushed = true;
+            switch (lane.dir) {
+                .right => v.x += WIND_ACCEL,
+                .left => v.x -= WIND_ACCEL,
+                .up => v.y -= WIND_ACCEL,
+                .down => v.y += WIND_ACCEL,
+            }
+            break;
+        }
+        if (!pushed) return velocity;
+        return v;
+    }
+
     fn wallCollision(self: *Self, velocity: rl.Vector2) rl.Vector2 {
         var v = velocity;
         const max_x = @as(f32, @floatFromInt(self.width)) - self.golf_radius;
@@ -214,6 +241,7 @@ pub const BaseLevel = struct {
     pub fn draw(self: *const Self, graphics: *const Graphics) void {
         rl.ClearBackground(rl.GREEN);
         self.drawGrass(graphics);
+        self.drawWind(graphics);
         self.drawObstacles(graphics);
         self.drawWormHoles(graphics);
         self.drawHole(graphics);
@@ -262,6 +290,18 @@ pub const BaseLevel = struct {
         }
     }
 
+    fn drawWind(self: *const Self, graphics: *const Graphics) void {
+        for (self.level.wind) |lane| {
+            const texture = switch (lane.dir) {
+                .right => graphics.wind_right,
+                .left => graphics.wind_left,
+                .up => graphics.wind_up,
+                .down => graphics.wind_down,
+            };
+            Graphics.drawTile(texture, lane.tile.x, lane.tile.y, self.cell_width, self.cell_height);
+        }
+    }
+
     fn drawObstacles(self: *const Self, graphics: *const Graphics) void {
         for (self.level.obstacles) |obstacle| {
             Graphics.drawTile(graphics.wall, obstacle.x, obstacle.y, self.cell_width, self.cell_height);
@@ -286,6 +326,9 @@ pub const BaseLevel = struct {
 
     fn drawCount(self: *const Self) void {
         drawHudText(rl.TextFormat("Count: %d", self.count), 10, 10);
+        if (self.level.wind.len > 0) {
+            drawHudText("Wind", 10, 58);
+        }
     }
 
     fn drawFPS() void {
