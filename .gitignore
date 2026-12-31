@@ -2,8 +2,8 @@ compile_commands.json
 
 .zig-cache
 .zig-global-cache
-cpp-raylib/main
+archive/cpp-raylib/main
 zig-raylib/main
 .cache
 zig-raylib/zig-out
-cpp-raylib/main.o
+archive/cpp-raylib/main.o
