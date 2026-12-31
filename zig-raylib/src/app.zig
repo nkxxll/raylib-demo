@@ -190,31 +190,31 @@ const Choose = struct {
 
     pub fn tick(self: *Self) void {
         if (rl.IsMouseButtonPressed(rl.MOUSE_BUTTON_LEFT)) {
-            const app_states = @typeInfo(AppState).@"enum".fields;
+            const app_states = @typeInfo(AppState).@"enum";
             const current_height = rl.GetScreenHeight();
-            const segment_height: i32 = @divTrunc(current_height, @as(i32, @intCast(app_states.len)));
+            const segment_height: i32 = @divTrunc(current_height, @as(i32, @intCast(app_states.field_names.len)));
             const mouse_y = rl.GetMouseY();
 
-            inline for (app_states, 0..) |app_state, multiplier| {
+            inline for (app_states.field_values, 0..) |value, multiplier| {
                 const top: i32 = @as(i32, @intCast(multiplier)) * segment_height;
                 const bottom: i32 = @as(i32, @intCast(multiplier + 1)) * segment_height;
 
                 if (mouse_y > top and mouse_y < bottom) {
-                    self.app_state.* = @enumFromInt(app_state.value);
+                    self.app_state.* = @enumFromInt(value);
                     break;
                 }
             }
         }
     }
     pub fn draw() void {
-        const app_states = @typeInfo(AppState).@"enum".fields;
+        const app_states = @typeInfo(AppState).@"enum";
         const current_width = rl.GetScreenWidth();
         const current_height = rl.GetScreenHeight();
         var color_cycle_index: usize = 0;
         const colors = [5]rl.Color{ rl.RED, rl.BLUE, rl.GREEN, rl.MAGENTA, rl.PURPLE };
 
-        const segment_height: i32 = @divTrunc(current_height, @as(i32, @intCast(app_states.len)));
-        inline for (app_states, 0..) |app_state, multiplier| {
+        const segment_height: i32 = @divTrunc(current_height, @as(i32, @intCast(app_states.field_names.len)));
+        inline for (app_states.field_names, 0..) |name, multiplier| {
             const y = @as(i32, @intCast(multiplier)) * segment_height;
             const position = rl.Vector2{
                 .x = 0.0,
@@ -225,7 +225,7 @@ const Choose = struct {
                 .y = @floatFromInt(segment_height),
             };
             rl.DrawRectangleV(position, size, colors[color_cycle_index]);
-            rl.DrawText(app_state.name, 10, y + 5, 10, rl.WHITE);
+            rl.DrawText(name, 10, y + 5, 10, rl.WHITE);
             color_cycle_index = (color_cycle_index + 1) % colors.len;
         }
     }

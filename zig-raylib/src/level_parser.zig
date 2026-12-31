@@ -67,7 +67,7 @@ pub fn init(gpa: std.mem.Allocator, io: std.Io, width: i32, height: i32, level_f
 }
 
 fn readFile(self: *const Self, level_file: []const u8) ![]const Field {
-    var buffer = [_]u8{'.'} ** LEVEL_STRING_LENGTH;
+    var buffer: [LEVEL_STRING_LENGTH]u8 = @splat('.');
     // read the level file if the file is too short well then I am just gonna
     // fill it up if its too long well then the rest is not in the level you
     // will see

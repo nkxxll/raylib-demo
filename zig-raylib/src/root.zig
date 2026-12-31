@@ -2,7 +2,6 @@
 const std = @import("std");
 
 pub const raylib = @import("raylib.zig");
-pub usingnamespace @import("raylib.zig");
 
 pub fn bufferedPrint() !void {
     // Stdout is for the actual output of your application, for example if you
