@@ -8,6 +8,8 @@ const rl = @import("raylib.zig");
 const SAMPLE_SIZE = 10.0;
 const STOP_SPEED = 0.35;
 const FRICTION = 0.8;
+const MOVER_AMPLITUDE_CELLS = 3.5;
+const MOVER_SPEED = 1.7;
 
 pub const BaseLevel = struct {
     gpa: std.mem.Allocator,
@@ -26,6 +28,7 @@ pub const BaseLevel = struct {
     cell_height: f32,
     worm_hole_radius: f32,
     worm_hole_jump: bool,
+    mover_pos: []rl.Vector2,
 
     const Self = @This();
 
@@ -39,6 +42,9 @@ pub const BaseLevel = struct {
         const cell_width = LevelParser.cellWidth(width);
         const level = try levels.load(gpa, io, info, width, height);
         const radius = cell_width / 2 - 4;
+        const mover_pos = try gpa.alloc(rl.Vector2, level.movers.len);
+        errdefer gpa.free(mover_pos);
+        for (level.movers, mover_pos) |mover, *pos| pos.* = mover.origin;
         return .{
             .gpa = gpa,
             .level = level,
@@ -56,11 +62,13 @@ pub const BaseLevel = struct {
             .cell_height = LevelParser.cellHeight(height),
             .worm_hole_radius = radius,
             .worm_hole_jump = false,
+            .mover_pos = mover_pos,
         };
     }
 
     pub fn tick(self: *Self) Action {
         self.handleInput();
+        self.updateMovers();
 
         const speed = velocityLength(self.golf_ball_velocity);
         if (speed > SAMPLE_SIZE) {
@@ -117,6 +125,53 @@ pub const BaseLevel = struct {
         self.wormHoleJump();
         v = self.wallCollision(v);
         v = self.obstacleCollision(v);
+        v = self.moverCollision(v);
+        return v;
+    }
+
+    fn updateMovers(self: *Self) void {
+        const wave = @sin(@as(f32, @floatCast(rl.GetTime())) * MOVER_SPEED);
+        for (self.level.movers, self.mover_pos) |mover, *pos| {
+            pos.* = mover.origin;
+            const travel = switch (mover.axis) {
+                .horizontal => self.cell_width * MOVER_AMPLITUDE_CELLS,
+                .vertical => self.cell_height * MOVER_AMPLITUDE_CELLS,
+            };
+            switch (mover.axis) {
+                .horizontal => pos.x += wave * travel,
+                .vertical => pos.y += wave * travel,
+            }
+        }
+    }
+
+    fn moverCollision(self: *Self, velocity: rl.Vector2) rl.Vector2 {
+        var v = velocity;
+        for (self.mover_pos) |mover| {
+            const rect = rl.Rectangle{
+                .x = mover.x,
+                .y = mover.y,
+                .width = self.cell_width,
+                .height = self.cell_height,
+            };
+            if (!rl.CheckCollisionCircleRec(self.golf_ball, self.golf_radius, rect)) continue;
+            const rect_center = rl.Vector2{
+                .x = rect.x + rect.width / 2.0,
+                .y = rect.y + rect.height / 2.0,
+            };
+            const dx = self.golf_ball.x - rect_center.x;
+            const dy = self.golf_ball.y - rect_center.y;
+            const overlap_x = rect.width / 2.0 + self.golf_radius - @abs(dx);
+            const overlap_y = rect.height / 2.0 + self.golf_radius - @abs(dy);
+            if (overlap_x < overlap_y) {
+                const direction: f32 = if (dx < 0.0) -1.0 else 1.0;
+                self.golf_ball.x += overlap_x * direction;
+                if (v.x * direction < 0.0) v.x = -v.x;
+            } else {
+                const direction: f32 = if (dy < 0.0) -1.0 else 1.0;
+                self.golf_ball.y += overlap_y * direction;
+                if (v.y * direction < 0.0) v.y = -v.y;
+            }
+        }
         return v;
     }
 
@@ -215,6 +270,7 @@ pub const BaseLevel = struct {
         rl.ClearBackground(rl.GREEN);
         self.drawGrass(graphics);
         self.drawObstacles(graphics);
+        self.drawMovers(graphics);
         self.drawWormHoles(graphics);
         self.drawHole(graphics);
         self.drawBall(graphics);
@@ -262,6 +318,12 @@ pub const BaseLevel = struct {
         }
     }
 
+    fn drawMovers(self: *const Self, graphics: *const Graphics) void {
+        for (self.mover_pos) |mover| {
+            Graphics.drawTile(graphics.mover, mover.x, mover.y, self.cell_width, self.cell_height);
+        }
+    }
+
     fn drawObstacles(self: *const Self, graphics: *const Graphics) void {
         for (self.level.obstacles) |obstacle| {
             Graphics.drawTile(graphics.wall, obstacle.x, obstacle.y, self.cell_width, self.cell_height);
@@ -286,6 +348,9 @@ pub const BaseLevel = struct {
 
     fn drawCount(self: *const Self) void {
         drawHudText(rl.TextFormat("Count: %d", self.count), 10, 10);
+        if (self.level.movers.len > 0) {
+            drawHudText("Moving walls", 10, 58);
+        }
     }
 
     fn drawFPS() void {
@@ -298,6 +363,7 @@ pub const BaseLevel = struct {
     }
 
     pub fn deinit(self: *Self) void {
+        self.gpa.free(self.mover_pos);
         self.level.deinit();
     }
 };

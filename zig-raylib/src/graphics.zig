@@ -7,6 +7,7 @@ const ball_png = @embedFile("../assets/ball.png");
 const hole_png = @embedFile("../assets/hole.png");
 const flag_png = @embedFile("../assets/flag.png");
 const wormhole_png = @embedFile("../assets/wormhole.png");
+const mover_png = @embedFile("../assets/mover.png");
 
 pub const Graphics = struct {
     grass: [2]rl.Texture2D,
@@ -15,6 +16,7 @@ pub const Graphics = struct {
     hole: rl.Texture2D,
     flag: rl.Texture2D,
     wormhole: rl.Texture2D,
+    mover: rl.Texture2D,
 
     const Self = @This();
 
@@ -26,6 +28,7 @@ pub const Graphics = struct {
             .hole = try loadTexture(hole_png),
             .flag = try loadTexture(flag_png),
             .wormhole = try loadTexture(wormhole_png),
+            .mover = try loadTexture(mover_png),
         };
     }
 
@@ -36,6 +39,7 @@ pub const Graphics = struct {
         rl.UnloadTexture(self.hole);
         rl.UnloadTexture(self.flag);
         rl.UnloadTexture(self.wormhole);
+        rl.UnloadTexture(self.mover);
         self.* = undefined;
     }
 
