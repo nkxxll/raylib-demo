@@ -8,8 +8,8 @@ const rl = @import("raylib.zig");
 const SAMPLE_SIZE = 10.0;
 const STOP_SPEED = 0.35;
 const FRICTION = 0.8;
-const GRAVITY_RADIUS_CELLS = 7.0;
-const GRAVITY_ACCEL = 2.4;
+const GRAVITY_RADIUS_CELLS = 9.0;
+const GRAVITY_ACCEL = 4.2;
 
 pub const BaseLevel = struct {
     gpa: std.mem.Allocator,
