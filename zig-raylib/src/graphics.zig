@@ -8,6 +8,7 @@ const hole_png = @embedFile("../assets/hole.png");
 const flag_png = @embedFile("../assets/flag.png");
 const wormhole_png = @embedFile("../assets/wormhole.png");
 const mover_png = @embedFile("../assets/mover.png");
+const gravity_png = @embedFile("../assets/gravity.png");
 const sand_png = @embedFile("../assets/sand.png");
 const water_png = @embedFile("../assets/water.png");
 
@@ -19,6 +20,7 @@ pub const Graphics = struct {
     flag: rl.Texture2D,
     wormhole: rl.Texture2D,
     mover: rl.Texture2D,
+    gravity: rl.Texture2D,
     sand: rl.Texture2D,
     water: rl.Texture2D,
 
@@ -33,6 +35,7 @@ pub const Graphics = struct {
             .flag = try loadTexture(flag_png),
             .wormhole = try loadTexture(wormhole_png),
             .mover = try loadTexture(mover_png),
+            .gravity = try loadTexture(gravity_png),
             .sand = try loadTexture(sand_png),
             .water = try loadTexture(water_png),
         };
@@ -46,6 +49,7 @@ pub const Graphics = struct {
         rl.UnloadTexture(self.flag);
         rl.UnloadTexture(self.wormhole);
         rl.UnloadTexture(self.mover);
+        rl.UnloadTexture(self.gravity);
         rl.UnloadTexture(self.sand);
         rl.UnloadTexture(self.water);
         self.* = undefined;
