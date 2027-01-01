@@ -8,6 +8,10 @@ const Field = enum {
     hole,
     obstacle,
     worm_hole,
+    wind_right,
+    wind_left,
+    wind_up,
+    wind_down,
     mover_h,
     mover_v,
     bumper,
@@ -35,6 +39,13 @@ pub const WormHoles = struct {
     exit: rl.Vector2,
 };
 
+pub const WindDir = enum { right, left, up, down };
+
+pub const WindTile = struct {
+    tile: rl.Vector2,
+    dir: WindDir,
+};
+
 pub const MoverAxis = enum { horizontal, vertical };
 
 pub const Mover = struct {
@@ -47,6 +58,7 @@ pub const Level = struct {
     hole: rl.Vector2,
     obstacles: []rl.Vector2,
     worm_holes: ?WormHoles,
+    wind: []WindTile,
     movers: []Mover,
     bumpers: []rl.Vector2,
     gravity_wells: []rl.Vector2,
@@ -56,6 +68,7 @@ pub const Level = struct {
 
     pub fn deinit(self: *Level) void {
         self.gpa.free(self.obstacles);
+        self.gpa.free(self.wind);
         self.gpa.free(self.movers);
         self.gpa.free(self.bumpers);
         self.gpa.free(self.gravity_wells);
@@ -74,6 +87,8 @@ pub fn parseText(gpa: std.mem.Allocator, window_width: i32, window_height: i32, 
     const obstacles = try findObstacles(gpa, board, window_width, window_height);
     errdefer gpa.free(obstacles);
     const worm_holes = try findWormHoles(board, window_width, window_height);
+    const wind = try findWind(gpa, board, window_width, window_height);
+    errdefer gpa.free(wind);
     const movers = try findMovers(gpa, board, window_width, window_height);
     errdefer gpa.free(movers);
     const bumpers = try findCenters(gpa, board, .bumper, window_width, window_height);
@@ -90,6 +105,7 @@ pub fn parseText(gpa: std.mem.Allocator, window_width: i32, window_height: i32, 
         .hole = hole,
         .obstacles = obstacles,
         .worm_holes = worm_holes,
+        .wind = wind,
         .movers = movers,
         .bumpers = bumpers,
         .gravity_wells = gravity_wells,
@@ -147,6 +163,10 @@ fn fieldFromChar(char: u8) ParseLevelError!Field {
         '#' => .obstacle,
         '*' => .ball,
         'o' => .worm_hole,
+        '>' => .wind_right,
+        '<' => .wind_left,
+        '^' => .wind_up,
+        '_' => .wind_down,
         'h' => .mover_h,
         'k' => .mover_v,
         'b' => .bumper,
@@ -207,6 +227,30 @@ fn findObstacles(
         try obstacle_list.append(gpa, translateIndexToWindowPos(index, window_width, window_height, true));
     }
     return try obstacle_list.toOwnedSlice(gpa);
+}
+
+fn findWind(
+    gpa: std.mem.Allocator,
+    board: []const Field,
+    window_width: i32,
+    window_height: i32,
+) ParseLevelError![]WindTile {
+    var list = try std.ArrayList(WindTile).initCapacity(gpa, 16);
+    errdefer list.deinit(gpa);
+    for (board, 0..) |field, index| {
+        const dir: WindDir = switch (field) {
+            .wind_right => .right,
+            .wind_left => .left,
+            .wind_up => .up,
+            .wind_down => .down,
+            else => continue,
+        };
+        try list.append(gpa, .{
+            .tile = translateIndexToWindowPos(index, window_width, window_height, true),
+            .dir = dir,
+        });
+    }
+    return try list.toOwnedSlice(gpa);
 }
 
 fn findMovers(
@@ -291,6 +335,7 @@ pub fn translateIndexToWindowPos(index: usize, window_width: i32, window_height:
 fn expectLevelBasics(level: Level, obstacle_count: usize, has_worm_holes: bool) !void {
     try std.testing.expect(level.obstacles.len == obstacle_count);
     try std.testing.expectEqual(has_worm_holes, level.worm_holes != null);
+    try std.testing.expectEqual(@as(usize, 0), level.wind.len);
     try std.testing.expectEqual(@as(usize, 0), level.movers.len);
     try std.testing.expectEqual(@as(usize, 0), level.bumpers.len);
     try std.testing.expectEqual(@as(usize, 0), level.gravity_wells.len);
@@ -354,6 +399,13 @@ test "parse level seven moving walls" {
     var level = try parseText(gpa, 1600, 900, levels.catalog[6].source);
     defer level.deinit();
     try std.testing.expect(level.movers.len > 0);
+}
+
+test "parse level eight wind lanes" {
+    const gpa = std.testing.allocator;
+    var level = try parseText(gpa, 1600, 900, levels.catalog[7].source);
+    defer level.deinit();
+    try std.testing.expect(level.wind.len > 0);
 }
 
 fn blankGrid(buf: *[grid_height * (grid_width + 1)]u8) []u8 {

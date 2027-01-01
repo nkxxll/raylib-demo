@@ -7,6 +7,10 @@ const ball_png = @embedFile("../assets/ball.png");
 const hole_png = @embedFile("../assets/hole.png");
 const flag_png = @embedFile("../assets/flag.png");
 const wormhole_png = @embedFile("../assets/wormhole.png");
+const wind_right_png = @embedFile("../assets/wind_right.png");
+const wind_left_png = @embedFile("../assets/wind_left.png");
+const wind_up_png = @embedFile("../assets/wind_up.png");
+const wind_down_png = @embedFile("../assets/wind_down.png");
 const mover_png = @embedFile("../assets/mover.png");
 const bumper_png = @embedFile("../assets/bumper.png");
 const gravity_png = @embedFile("../assets/gravity.png");
@@ -20,6 +24,10 @@ pub const Graphics = struct {
     hole: rl.Texture2D,
     flag: rl.Texture2D,
     wormhole: rl.Texture2D,
+    wind_right: rl.Texture2D,
+    wind_left: rl.Texture2D,
+    wind_up: rl.Texture2D,
+    wind_down: rl.Texture2D,
     mover: rl.Texture2D,
     bumper: rl.Texture2D,
     gravity: rl.Texture2D,
@@ -36,6 +44,10 @@ pub const Graphics = struct {
             .hole = try loadTexture(hole_png),
             .flag = try loadTexture(flag_png),
             .wormhole = try loadTexture(wormhole_png),
+            .wind_right = try loadTexture(wind_right_png),
+            .wind_left = try loadTexture(wind_left_png),
+            .wind_up = try loadTexture(wind_up_png),
+            .wind_down = try loadTexture(wind_down_png),
             .mover = try loadTexture(mover_png),
             .bumper = try loadTexture(bumper_png),
             .gravity = try loadTexture(gravity_png),
@@ -51,6 +63,10 @@ pub const Graphics = struct {
         rl.UnloadTexture(self.hole);
         rl.UnloadTexture(self.flag);
         rl.UnloadTexture(self.wormhole);
+        rl.UnloadTexture(self.wind_right);
+        rl.UnloadTexture(self.wind_left);
+        rl.UnloadTexture(self.wind_up);
+        rl.UnloadTexture(self.wind_down);
         rl.UnloadTexture(self.mover);
         rl.UnloadTexture(self.bumper);
         rl.UnloadTexture(self.gravity);
