@@ -16,6 +16,7 @@ const Field = enum {
     mover_v,
     bumper,
     gravity,
+    repulsor,
     sand,
     water,
     chain_pole,
@@ -63,6 +64,7 @@ pub const Level = struct {
     movers: []Mover,
     bumpers: []rl.Vector2,
     gravity_wells: []rl.Vector2,
+    repulsors: []rl.Vector2,
     sand: []rl.Vector2,
     water: []rl.Vector2,
     chain_poles: []rl.Vector2,
@@ -74,6 +76,7 @@ pub const Level = struct {
         self.gpa.free(self.movers);
         self.gpa.free(self.bumpers);
         self.gpa.free(self.gravity_wells);
+        self.gpa.free(self.repulsors);
         self.gpa.free(self.sand);
         self.gpa.free(self.water);
         self.gpa.free(self.chain_poles);
@@ -98,6 +101,8 @@ pub fn parseText(gpa: std.mem.Allocator, window_width: i32, window_height: i32, 
     errdefer gpa.free(bumpers);
     const gravity_wells = try findCenters(gpa, board, .gravity, window_width, window_height);
     errdefer gpa.free(gravity_wells);
+    const repulsors = try findCenters(gpa, board, .repulsor, window_width, window_height);
+    errdefer gpa.free(repulsors);
     const sand = try findTiles(gpa, board, .sand, window_width, window_height);
     errdefer gpa.free(sand);
     const water = try findTiles(gpa, board, .water, window_width, window_height);
@@ -114,6 +119,7 @@ pub fn parseText(gpa: std.mem.Allocator, window_width: i32, window_height: i32, 
         .movers = movers,
         .bumpers = bumpers,
         .gravity_wells = gravity_wells,
+        .repulsors = repulsors,
         .sand = sand,
         .water = water,
         .chain_poles = chain_poles,
@@ -177,6 +183,7 @@ fn fieldFromChar(char: u8) ParseLevelError!Field {
         'k' => .mover_v,
         'b' => .bumper,
         'g' => .gravity,
+        'r' => .repulsor,
         's' => .sand,
         'w' => .water,
         'c' => .chain_pole,
@@ -346,6 +353,7 @@ fn expectLevelBasics(level: Level, obstacle_count: usize, has_worm_holes: bool) 
     try std.testing.expectEqual(@as(usize, 0), level.movers.len);
     try std.testing.expectEqual(@as(usize, 0), level.bumpers.len);
     try std.testing.expectEqual(@as(usize, 0), level.gravity_wells.len);
+    try std.testing.expectEqual(@as(usize, 0), level.repulsors.len);
     try std.testing.expectEqual(@as(usize, 0), level.sand.len);
     try std.testing.expectEqual(@as(usize, 0), level.water.len);
     try std.testing.expectEqual(@as(usize, 0), level.chain_poles.len);
@@ -421,6 +429,17 @@ test "parse level nine chain chomps" {
     var level = try parseText(gpa, 1600, 900, levels.catalog[8].source);
     defer level.deinit();
     try std.testing.expect(level.chain_poles.len > 0);
+    try std.testing.expect(level.obstacles.len > 0);
+}
+
+test "parse level eleven repulsors" {
+    const gpa = std.testing.allocator;
+    const info = for (levels.catalog) |entry| {
+        if (std.mem.eql(u8, entry.name, "Level 11")) break entry;
+    } else return error.LevelNotFound;
+    var level = try parseText(gpa, 1600, 900, info.source);
+    defer level.deinit();
+    try std.testing.expect(level.repulsors.len > 0);
     try std.testing.expect(level.obstacles.len > 0);
 }
 
