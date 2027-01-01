@@ -19,6 +19,7 @@ const Field = enum {
     sand,
     water,
     chain_pole,
+    gate,
 };
 
 pub const ParseLevelError = error{
@@ -66,6 +67,7 @@ pub const Level = struct {
     sand: []rl.Vector2,
     water: []rl.Vector2,
     chain_poles: []rl.Vector2,
+    gates: []rl.Vector2,
     gpa: std.mem.Allocator,
 
     pub fn deinit(self: *Level) void {
@@ -77,6 +79,7 @@ pub const Level = struct {
         self.gpa.free(self.sand);
         self.gpa.free(self.water);
         self.gpa.free(self.chain_poles);
+        self.gpa.free(self.gates);
         self.* = undefined;
     }
 };
@@ -104,6 +107,8 @@ pub fn parseText(gpa: std.mem.Allocator, window_width: i32, window_height: i32, 
     errdefer gpa.free(water);
     const chain_poles = try findCenters(gpa, board, .chain_pole, window_width, window_height);
     errdefer gpa.free(chain_poles);
+    const gates = try findTiles(gpa, board, .gate, window_width, window_height);
+    errdefer gpa.free(gates);
 
     return .{
         .ball = ball,
@@ -117,6 +122,7 @@ pub fn parseText(gpa: std.mem.Allocator, window_width: i32, window_height: i32, 
         .sand = sand,
         .water = water,
         .chain_poles = chain_poles,
+        .gates = gates,
         .gpa = gpa,
     };
 }
@@ -180,6 +186,7 @@ fn fieldFromChar(char: u8) ParseLevelError!Field {
         's' => .sand,
         'w' => .water,
         'c' => .chain_pole,
+        'd' => .gate,
         else => error.UnexpectedChar,
     };
 }
@@ -349,6 +356,7 @@ fn expectLevelBasics(level: Level, obstacle_count: usize, has_worm_holes: bool) 
     try std.testing.expectEqual(@as(usize, 0), level.sand.len);
     try std.testing.expectEqual(@as(usize, 0), level.water.len);
     try std.testing.expectEqual(@as(usize, 0), level.chain_poles.len);
+    try std.testing.expectEqual(@as(usize, 0), level.gates.len);
 }
 
 test "parse level one ball and hole" {
@@ -421,6 +429,20 @@ test "parse level nine chain chomps" {
     var level = try parseText(gpa, 1600, 900, levels.catalog[8].source);
     defer level.deinit();
     try std.testing.expect(level.chain_poles.len > 0);
+    try std.testing.expect(level.obstacles.len > 0);
+}
+
+test "parse level twelve timed gates" {
+    const gpa = std.testing.allocator;
+    const source = blk: {
+        for (levels.catalog) |entry| {
+            if (std.mem.eql(u8, entry.name, "Level 12")) break :blk entry.source;
+        }
+        break :blk levels.catalog[levels.catalog.len - 1].source;
+    };
+    var level = try parseText(gpa, 1600, 900, source);
+    defer level.deinit();
+    try std.testing.expect(level.gates.len > 0);
     try std.testing.expect(level.obstacles.len > 0);
 }
 
