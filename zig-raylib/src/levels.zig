@@ -33,6 +33,11 @@ pub const catalog = [_]Info{
         .path = "levels/level_five.txt",
         .source = @embedFile("../levels/level_five.txt"),
     },
+    .{
+        .name = "Level 6",
+        .path = "levels/level_six.txt",
+        .source = @embedFile("../levels/level_six.txt"),
+    },
 };
 
 pub fn load(
