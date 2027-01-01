@@ -8,6 +8,8 @@ const Field = enum {
     hole,
     obstacle,
     worm_hole,
+    mover_h,
+    mover_v,
     bumper,
     gravity,
     sand,
@@ -33,11 +35,19 @@ pub const WormHoles = struct {
     exit: rl.Vector2,
 };
 
+pub const MoverAxis = enum { horizontal, vertical };
+
+pub const Mover = struct {
+    origin: rl.Vector2,
+    axis: MoverAxis,
+};
+
 pub const Level = struct {
     ball: rl.Vector2,
     hole: rl.Vector2,
     obstacles: []rl.Vector2,
     worm_holes: ?WormHoles,
+    movers: []Mover,
     bumpers: []rl.Vector2,
     gravity_wells: []rl.Vector2,
     sand: []rl.Vector2,
@@ -46,6 +56,7 @@ pub const Level = struct {
 
     pub fn deinit(self: *Level) void {
         self.gpa.free(self.obstacles);
+        self.gpa.free(self.movers);
         self.gpa.free(self.bumpers);
         self.gpa.free(self.gravity_wells);
         self.gpa.free(self.sand);
@@ -63,6 +74,8 @@ pub fn parseText(gpa: std.mem.Allocator, window_width: i32, window_height: i32, 
     const obstacles = try findObstacles(gpa, board, window_width, window_height);
     errdefer gpa.free(obstacles);
     const worm_holes = try findWormHoles(board, window_width, window_height);
+    const movers = try findMovers(gpa, board, window_width, window_height);
+    errdefer gpa.free(movers);
     const bumpers = try findCenters(gpa, board, .bumper, window_width, window_height);
     errdefer gpa.free(bumpers);
     const gravity_wells = try findCenters(gpa, board, .gravity, window_width, window_height);
@@ -77,6 +90,7 @@ pub fn parseText(gpa: std.mem.Allocator, window_width: i32, window_height: i32, 
         .hole = hole,
         .obstacles = obstacles,
         .worm_holes = worm_holes,
+        .movers = movers,
         .bumpers = bumpers,
         .gravity_wells = gravity_wells,
         .sand = sand,
@@ -133,6 +147,8 @@ fn fieldFromChar(char: u8) ParseLevelError!Field {
         '#' => .obstacle,
         '*' => .ball,
         'o' => .worm_hole,
+        'h' => .mover_h,
+        'k' => .mover_v,
         'b' => .bumper,
         'g' => .gravity,
         's' => .sand,
@@ -191,6 +207,28 @@ fn findObstacles(
         try obstacle_list.append(gpa, translateIndexToWindowPos(index, window_width, window_height, true));
     }
     return try obstacle_list.toOwnedSlice(gpa);
+}
+
+fn findMovers(
+    gpa: std.mem.Allocator,
+    board: []const Field,
+    window_width: i32,
+    window_height: i32,
+) ParseLevelError![]Mover {
+    var list = try std.ArrayList(Mover).initCapacity(gpa, 8);
+    errdefer list.deinit(gpa);
+    for (board, 0..) |field, index| {
+        const axis: MoverAxis = switch (field) {
+            .mover_h => .horizontal,
+            .mover_v => .vertical,
+            else => continue,
+        };
+        try list.append(gpa, .{
+            .origin = translateIndexToWindowPos(index, window_width, window_height, true),
+            .axis = axis,
+        });
+    }
+    return try list.toOwnedSlice(gpa);
 }
 
 fn findCenters(
@@ -253,6 +291,7 @@ pub fn translateIndexToWindowPos(index: usize, window_width: i32, window_height:
 fn expectLevelBasics(level: Level, obstacle_count: usize, has_worm_holes: bool) !void {
     try std.testing.expect(level.obstacles.len == obstacle_count);
     try std.testing.expectEqual(has_worm_holes, level.worm_holes != null);
+    try std.testing.expectEqual(@as(usize, 0), level.movers.len);
     try std.testing.expectEqual(@as(usize, 0), level.bumpers.len);
     try std.testing.expectEqual(@as(usize, 0), level.gravity_wells.len);
     try std.testing.expectEqual(@as(usize, 0), level.sand.len);
@@ -308,6 +347,13 @@ test "parse level six bumpers" {
     var level = try parseText(gpa, 1600, 900, levels.catalog[5].source);
     defer level.deinit();
     try std.testing.expect(level.bumpers.len >= 4);
+}
+
+test "parse level seven moving walls" {
+    const gpa = std.testing.allocator;
+    var level = try parseText(gpa, 1600, 900, levels.catalog[6].source);
+    defer level.deinit();
+    try std.testing.expect(level.movers.len > 0);
 }
 
 fn blankGrid(buf: *[grid_height * (grid_width + 1)]u8) []u8 {
