@@ -15,6 +15,29 @@ const BUMPER_BOOST = 1.45;
 const GRAVITY_RADIUS_CELLS = 9.0;
 const GRAVITY_ACCEL = 4.2;
 const SAND_FRICTION = 0.45;
+const CHOMP_CHAIN_CELLS = 5.6;
+const CHOMP_PATROL_SPEED = 1.7;
+const CHOMP_CHARGE_SPEED = 5.2;
+const CHOMP_LEAVE_SPEED = 7.8;
+const CHOMP_KNOCK_SPEED = 34.0;
+const CHOMP_KNOCK_COOLDOWN = 18;
+const CHOMP_DRAW_SCALE = 2.55;
+const POLE_BOUNCE = 0.85;
+
+const ChompMode = enum { patrol, charge, leave, gone };
+
+const ChainChomp = struct {
+    pole: rl.Vector2,
+    pos: rl.Vector2,
+    target: rl.Vector2,
+    facing: rl.Vector2,
+    mode: ChompMode,
+    pole_alive: bool,
+    wander_frames: u32,
+    knock_cooldown: u32,
+    pole_struck: bool,
+    body_struck: bool,
+};
 
 pub const BaseLevel = struct {
     gpa: std.mem.Allocator,
@@ -37,6 +60,11 @@ pub const BaseLevel = struct {
     bumper_radius: f32,
     rolling: bool,
     shot_origin: rl.Vector2,
+    chomps: []ChainChomp,
+    chomp_radius: f32,
+    pole_radius: f32,
+    chain_radius: f32,
+    rng: std.Random.DefaultPrng,
 
     const Self = @This();
 
@@ -53,6 +81,23 @@ pub const BaseLevel = struct {
         const mover_pos = try gpa.alloc(rl.Vector2, level.movers.len);
         errdefer gpa.free(mover_pos);
         for (level.movers, mover_pos) |mover, *pos| pos.* = mover.origin;
+        const chomps = try gpa.alloc(ChainChomp, level.chain_poles.len);
+        errdefer gpa.free(chomps);
+        const chain_radius = cell_width * CHOMP_CHAIN_CELLS;
+        for (level.chain_poles, chomps) |pole, *chomp| {
+            chomp.* = .{
+                .pole = pole,
+                .pos = .{ .x = pole.x + cell_width * 1.8, .y = pole.y },
+                .target = pole,
+                .facing = .{ .x = 1, .y = 0 },
+                .mode = .patrol,
+                .pole_alive = true,
+                .wander_frames = 0,
+                .knock_cooldown = 0,
+                .pole_struck = false,
+                .body_struck = false,
+            };
+        }
         return .{
             .gpa = gpa,
             .level = level,
@@ -74,12 +119,18 @@ pub const BaseLevel = struct {
             .bumper_radius = cell_width * 0.55,
             .rolling = false,
             .shot_origin = level.ball,
+            .chomps = chomps,
+            .chomp_radius = cell_width * 0.62,
+            .pole_radius = cell_width * 0.30,
+            .chain_radius = chain_radius,
+            .rng = std.Random.DefaultPrng.init(0xC4A1_4C40),
         };
     }
 
     pub fn tick(self: *Self) Action {
         self.handleInput();
         self.updateMovers();
+        self.updateChainChomps();
 
         const speed = velocityLength(self.golf_ball_velocity);
         if (speed > SAMPLE_SIZE) {
@@ -98,6 +149,8 @@ pub const BaseLevel = struct {
         } else {
             self.golf_ball_velocity = self.tickSubstep(self.golf_ball_velocity);
         }
+        self.resolveChainChomps();
+        self.chargeBallIfChompOverlaps();
         self.golf_ball_velocity = self.applyWind(self.golf_ball_velocity);
         self.golf_ball_velocity = self.applyGravity(self.golf_ball_velocity);
 
@@ -142,6 +195,7 @@ pub const BaseLevel = struct {
         v = self.obstacleCollision(v);
         v = self.moverCollision(v);
         v = self.bumperCollision(v);
+        v = self.chainChompCollision(v);
         return v;
     }
 
@@ -376,6 +430,178 @@ pub const BaseLevel = struct {
         return v;
     }
 
+    fn updateChainChomps(self: *Self) void {
+        const random = self.rng.random();
+        for (self.chomps) |*chomp| {
+            chomp.pole_struck = false;
+            chomp.body_struck = false;
+            if (chomp.knock_cooldown > 0) chomp.knock_cooldown -= 1;
+            switch (chomp.mode) {
+                .gone => {},
+                .leave => {
+                    self.stepLeavingChomp(chomp);
+                },
+                .patrol, .charge => {
+                    const in_territory = distance(self.golf_ball, chomp.pole) <= self.chompTerritoryRadius();
+                    if (in_territory) {
+                        chomp.mode = .charge;
+                        self.steerChomp(chomp, self.golf_ball, CHOMP_CHARGE_SPEED);
+                    } else {
+                        chomp.mode = .patrol;
+                        if (chomp.wander_frames == 0 or distance(chomp.pos, chomp.target) < 4.0) {
+                            chomp.target = self.randomPatrolTarget(chomp.pole, random);
+                            chomp.wander_frames = 18 + random.uintLessThan(u32, 36);
+                        } else {
+                            chomp.wander_frames -= 1;
+                        }
+                        self.steerChomp(chomp, chomp.target, CHOMP_PATROL_SPEED);
+                        self.keepChompOffPole(chomp);
+                    }
+                    self.clampChompToChain(chomp);
+                },
+            }
+        }
+    }
+
+    fn chompHitRadius(self: *const Self) f32 {
+        return self.chomp_radius * CHOMP_DRAW_SCALE / 2.0;
+    }
+
+    fn chompTerritoryRadius(self: *const Self) f32 {
+        return self.chain_radius + self.chompHitRadius() + self.golf_radius;
+    }
+
+    fn poleClearance(self: *const Self) f32 {
+        return self.chompHitRadius() + self.pole_radius + self.cell_width * 0.35;
+    }
+
+    fn randomPatrolTarget(self: *const Self, pole: rl.Vector2, random: std.Random) rl.Vector2 {
+        const angle = random.float(f32) * std.math.tau;
+        const min_reach = @min(self.poleClearance(), self.chain_radius * 0.85);
+        const reach = min_reach + random.float(f32) * (self.chain_radius * 0.92 - min_reach);
+        return .{
+            .x = pole.x + @cos(angle) * reach,
+            .y = pole.y + @sin(angle) * reach,
+        };
+    }
+
+    fn keepChompOffPole(self: *const Self, chomp: *ChainChomp) void {
+        if (!chomp.pole_alive) return;
+        const dx = chomp.pos.x - chomp.pole.x;
+        const dy = chomp.pos.y - chomp.pole.y;
+        var dist = @sqrt(dx * dx + dy * dy);
+        const min_dist = self.poleClearance();
+        if (dist >= min_dist) return;
+        var nx = dx;
+        var ny = dy;
+        if (dist < 0.001) {
+            nx = chomp.facing.x;
+            ny = chomp.facing.y;
+            dist = 1;
+        }
+        chomp.pos.x = chomp.pole.x + nx / dist * min_dist;
+        chomp.pos.y = chomp.pole.y + ny / dist * min_dist;
+    }
+
+    fn stepLeavingChomp(self: *Self, chomp: *ChainChomp) void {
+        const steps: usize = 4;
+        const step = CHOMP_LEAVE_SPEED / @as(f32, @floatFromInt(steps));
+        var i: usize = 0;
+        while (i < steps) : (i += 1) {
+            chomp.pos.x += chomp.facing.x * step;
+            chomp.pos.y += chomp.facing.y * step;
+            if (circlesOverlap(self.golf_ball, self.golf_radius, chomp.pos, self.chompHitRadius())) {
+                chomp.body_struck = true;
+                chomp.knock_cooldown = 0;
+                self.knockBallFromChomp(chomp);
+            }
+            if (self.chompOffField(chomp.pos)) {
+                chomp.mode = .gone;
+                return;
+            }
+        }
+    }
+
+    fn steerChomp(self: *Self, chomp: *ChainChomp, target: rl.Vector2, speed: f32) void {
+        _ = self;
+        const dx = target.x - chomp.pos.x;
+        const dy = target.y - chomp.pos.y;
+        const dist = @sqrt(dx * dx + dy * dy);
+        if (dist < 0.001) return;
+        const step = @min(speed, dist);
+        chomp.facing = .{ .x = dx / dist, .y = dy / dist };
+        chomp.pos.x += chomp.facing.x * step;
+        chomp.pos.y += chomp.facing.y * step;
+    }
+
+    fn clampChompToChain(self: *const Self, chomp: *ChainChomp) void {
+        const dx = chomp.pos.x - chomp.pole.x;
+        const dy = chomp.pos.y - chomp.pole.y;
+        const dist = @sqrt(dx * dx + dy * dy);
+        if (dist <= self.chain_radius or dist < 0.001) return;
+        chomp.pos.x = chomp.pole.x + dx / dist * self.chain_radius;
+        chomp.pos.y = chomp.pole.y + dy / dist * self.chain_radius;
+    }
+
+    fn chompOffField(self: *const Self, pos: rl.Vector2) bool {
+        const margin = self.chomp_radius;
+        return pos.x < -margin or pos.y < -margin or
+            pos.x > @as(f32, @floatFromInt(self.width)) + margin or
+            pos.y > @as(f32, @floatFromInt(self.height)) + margin;
+    }
+
+    fn chainChompCollision(self: *Self, velocity: rl.Vector2) rl.Vector2 {
+        var v = velocity;
+        for (self.chomps) |*chomp| {
+            if (chomp.pole_alive and circlesOverlap(self.golf_ball, self.golf_radius, chomp.pole, self.pole_radius)) {
+                chomp.pole_struck = true;
+                v = bounceOffCircle(self, chomp.pole, self.pole_radius, v, POLE_BOUNCE);
+            }
+            if (chomp.mode != .gone and circlesOverlap(self.golf_ball, self.golf_radius, chomp.pos, self.chompHitRadius())) {
+                chomp.body_struck = true;
+                separateFromCircle(self, chomp.pos, self.chompHitRadius());
+            }
+        }
+        return v;
+    }
+
+    fn resolveChainChomps(self: *Self) void {
+        for (self.chomps) |*chomp| {
+            if (chomp.pole_struck and chomp.pole_alive) {
+                chomp.pole_alive = false;
+                chomp.knock_cooldown = 0;
+                if (chomp.mode != .gone) chomp.mode = .leave;
+            }
+            if (chomp.body_struck and chomp.mode != .gone and (chomp.mode == .leave or chomp.knock_cooldown == 0)) {
+                self.knockBallFromChomp(chomp);
+            }
+        }
+    }
+
+    fn chargeBallIfChompOverlaps(self: *Self) void {
+        for (self.chomps) |*chomp| {
+            if (chomp.mode == .gone) continue;
+            if (!circlesOverlap(self.golf_ball, self.golf_radius, chomp.pos, self.chompHitRadius())) continue;
+            if (chomp.mode == .leave or chomp.knock_cooldown == 0) {
+                self.knockBallFromChomp(chomp);
+            } else {
+                separateFromCircle(self, chomp.pos, self.chompHitRadius());
+            }
+        }
+    }
+
+    fn knockBallFromChomp(self: *Self, chomp: *ChainChomp) void {
+        var dir = chomp.facing;
+        if (velocityLength(dir) < 0.001) dir = .{ .x = 1, .y = 0 };
+        separateFromCircle(self, chomp.pos, self.chompHitRadius());
+        self.golf_ball_velocity = .{
+            .x = dir.x * CHOMP_KNOCK_SPEED,
+            .y = dir.y * CHOMP_KNOCK_SPEED,
+        };
+        self.rolling = true;
+        chomp.knock_cooldown = CHOMP_KNOCK_COOLDOWN;
+    }
+
     pub fn draw(self: *const Self, graphics: *const Graphics) void {
         rl.ClearBackground(rl.GREEN);
         self.drawGrass(graphics);
@@ -384,6 +610,7 @@ pub const BaseLevel = struct {
         self.drawTiles(graphics.water, self.level.water);
         self.drawObstacles(graphics);
         self.drawMovers(graphics);
+        self.drawChainChomps(graphics);
         self.drawBumpers(graphics);
         self.drawWormHoles(graphics);
         self.drawGravityWells(graphics);
@@ -459,6 +686,43 @@ pub const BaseLevel = struct {
         }
     }
 
+    fn drawChainChomps(self: *const Self, graphics: *const Graphics) void {
+        const pole_size = self.cell_width * 1.45;
+        const chomp_size = self.chomp_radius * CHOMP_DRAW_SCALE;
+        for (self.chomps) |chomp| {
+            if (chomp.pole_alive) {
+                self.drawChain(chomp.pole, chomp.pos);
+                Graphics.drawCentered(graphics.pole, chomp.pole, pole_size, pole_size, 0);
+            }
+            if (chomp.mode == .gone) continue;
+            // The sprite art faces left, while atan2 is 0 when facing right.
+            const rotation = std.math.atan2(chomp.facing.y, chomp.facing.x) * (180.0 / std.math.pi) + 180.0;
+            Graphics.drawCentered(graphics.chain_chomp, chomp.pos, chomp_size, chomp_size, rotation);
+        }
+    }
+
+    fn drawChain(self: *const Self, pole: rl.Vector2, chomp: rl.Vector2) void {
+        const dx = chomp.x - pole.x;
+        const dy = chomp.y - pole.y;
+        const dist = @sqrt(dx * dx + dy * dy);
+        if (dist < 1.0) return;
+        rl.DrawLineV(pole, chomp, rl.BLACK);
+        const spacing = self.cell_width * 0.38;
+        const links = @max(@as(usize, 2), @as(usize, @intFromFloat(dist / spacing)));
+        const outer = self.cell_width * 0.22;
+        const inner = self.cell_width * 0.12;
+        var i: usize = 1;
+        while (i < links) : (i += 1) {
+            const t = @as(f32, @floatFromInt(i)) / @as(f32, @floatFromInt(links));
+            const link = rl.Vector2{
+                .x = pole.x + dx * t,
+                .y = pole.y + dy * t,
+            };
+            rl.DrawCircleV(link, outer, rl.BLACK);
+            rl.DrawCircleV(link, inner, rl.GRAY);
+        }
+    }
+
     fn drawBumpers(self: *const Self, graphics: *const Graphics) void {
         const size = self.bumper_radius * 2.2;
         for (self.level.bumpers) |bumper| {
@@ -511,6 +775,9 @@ pub const BaseLevel = struct {
         if (self.level.wind.len > 0) {
             drawHudText("Wind", 10, 154);
         }
+        if (self.level.chain_poles.len > 0) {
+            drawHudText("Chain chomp", 10, 178);
+        }
     }
 
     fn drawFPS() void {
@@ -524,6 +791,7 @@ pub const BaseLevel = struct {
 
     pub fn deinit(self: *Self) void {
         self.gpa.free(self.mover_pos);
+        self.gpa.free(self.chomps);
         self.level.deinit();
     }
 };
@@ -537,4 +805,45 @@ fn circlesOverlap(pos1: rl.Vector2, radius1: f32, pos2: rl.Vector2, radius2: f32
     const dy = pos1.y - pos2.y;
     const radius_sum = radius1 + radius2;
     return dx * dx + dy * dy <= radius_sum * radius_sum;
+}
+
+fn distance(a: rl.Vector2, b: rl.Vector2) f32 {
+    const dx = a.x - b.x;
+    const dy = a.y - b.y;
+    return @sqrt(dx * dx + dy * dy);
+}
+
+fn separateFromCircle(self: *BaseLevel, center: rl.Vector2, radius: f32) void {
+    var dx = self.golf_ball.x - center.x;
+    var dy = self.golf_ball.y - center.y;
+    var dist = @sqrt(dx * dx + dy * dy);
+    if (dist < 0.001) {
+        dx = 1;
+        dy = 0;
+        dist = 1;
+    }
+    const min_dist = self.golf_radius + radius;
+    self.golf_ball.x = center.x + dx / dist * min_dist;
+    self.golf_ball.y = center.y + dy / dist * min_dist;
+}
+
+fn bounceOffCircle(self: *BaseLevel, center: rl.Vector2, radius: f32, velocity: rl.Vector2, restitution: f32) rl.Vector2 {
+    var dx = self.golf_ball.x - center.x;
+    var dy = self.golf_ball.y - center.y;
+    var dist = @sqrt(dx * dx + dy * dy);
+    if (dist < 0.001) {
+        dx = 1;
+        dy = 0;
+        dist = 1;
+    }
+    const nx = dx / dist;
+    const ny = dy / dist;
+    separateFromCircle(self, center, radius);
+    var v = velocity;
+    const closing = v.x * nx + v.y * ny;
+    if (closing < 0) {
+        v.x -= (1.0 + restitution) * closing * nx;
+        v.y -= (1.0 + restitution) * closing * ny;
+    }
+    return v;
 }
