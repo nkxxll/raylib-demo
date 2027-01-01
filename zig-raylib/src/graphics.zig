@@ -11,6 +11,7 @@ const wind_right_png = @embedFile("../assets/wind_right.png");
 const wind_left_png = @embedFile("../assets/wind_left.png");
 const wind_up_png = @embedFile("../assets/wind_up.png");
 const wind_down_png = @embedFile("../assets/wind_down.png");
+const mover_png = @embedFile("../assets/mover.png");
 const bumper_png = @embedFile("../assets/bumper.png");
 const gravity_png = @embedFile("../assets/gravity.png");
 const sand_png = @embedFile("../assets/sand.png");
@@ -27,6 +28,7 @@ pub const Graphics = struct {
     wind_left: rl.Texture2D,
     wind_up: rl.Texture2D,
     wind_down: rl.Texture2D,
+    mover: rl.Texture2D,
     bumper: rl.Texture2D,
     gravity: rl.Texture2D,
     sand: rl.Texture2D,
@@ -46,6 +48,7 @@ pub const Graphics = struct {
             .wind_left = try loadTexture(wind_left_png),
             .wind_up = try loadTexture(wind_up_png),
             .wind_down = try loadTexture(wind_down_png),
+            .mover = try loadTexture(mover_png),
             .bumper = try loadTexture(bumper_png),
             .gravity = try loadTexture(gravity_png),
             .sand = try loadTexture(sand_png),
@@ -64,6 +67,7 @@ pub const Graphics = struct {
         rl.UnloadTexture(self.wind_left);
         rl.UnloadTexture(self.wind_up);
         rl.UnloadTexture(self.wind_down);
+        rl.UnloadTexture(self.mover);
         rl.UnloadTexture(self.bumper);
         rl.UnloadTexture(self.gravity);
         rl.UnloadTexture(self.sand);
