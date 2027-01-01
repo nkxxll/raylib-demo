@@ -18,6 +18,7 @@ const Field = enum {
     gravity,
     sand,
     water,
+    chain_pole,
 };
 
 pub const ParseLevelError = error{
@@ -64,6 +65,7 @@ pub const Level = struct {
     gravity_wells: []rl.Vector2,
     sand: []rl.Vector2,
     water: []rl.Vector2,
+    chain_poles: []rl.Vector2,
     gpa: std.mem.Allocator,
 
     pub fn deinit(self: *Level) void {
@@ -74,6 +76,7 @@ pub const Level = struct {
         self.gpa.free(self.gravity_wells);
         self.gpa.free(self.sand);
         self.gpa.free(self.water);
+        self.gpa.free(self.chain_poles);
         self.* = undefined;
     }
 };
@@ -99,6 +102,8 @@ pub fn parseText(gpa: std.mem.Allocator, window_width: i32, window_height: i32, 
     errdefer gpa.free(sand);
     const water = try findTiles(gpa, board, .water, window_width, window_height);
     errdefer gpa.free(water);
+    const chain_poles = try findCenters(gpa, board, .chain_pole, window_width, window_height);
+    errdefer gpa.free(chain_poles);
 
     return .{
         .ball = ball,
@@ -111,6 +116,7 @@ pub fn parseText(gpa: std.mem.Allocator, window_width: i32, window_height: i32, 
         .gravity_wells = gravity_wells,
         .sand = sand,
         .water = water,
+        .chain_poles = chain_poles,
         .gpa = gpa,
     };
 }
@@ -173,6 +179,7 @@ fn fieldFromChar(char: u8) ParseLevelError!Field {
         'g' => .gravity,
         's' => .sand,
         'w' => .water,
+        'c' => .chain_pole,
         else => error.UnexpectedChar,
     };
 }
@@ -341,6 +348,7 @@ fn expectLevelBasics(level: Level, obstacle_count: usize, has_worm_holes: bool) 
     try std.testing.expectEqual(@as(usize, 0), level.gravity_wells.len);
     try std.testing.expectEqual(@as(usize, 0), level.sand.len);
     try std.testing.expectEqual(@as(usize, 0), level.water.len);
+    try std.testing.expectEqual(@as(usize, 0), level.chain_poles.len);
 }
 
 test "parse level one ball and hole" {
@@ -406,6 +414,14 @@ test "parse level eight wind lanes" {
     var level = try parseText(gpa, 1600, 900, levels.catalog[7].source);
     defer level.deinit();
     try std.testing.expect(level.wind.len > 0);
+}
+
+test "parse level nine chain chomps" {
+    const gpa = std.testing.allocator;
+    var level = try parseText(gpa, 1600, 900, levels.catalog[8].source);
+    defer level.deinit();
+    try std.testing.expect(level.chain_poles.len > 0);
+    try std.testing.expect(level.obstacles.len > 0);
 }
 
 fn blankGrid(buf: *[grid_height * (grid_width + 1)]u8) []u8 {
