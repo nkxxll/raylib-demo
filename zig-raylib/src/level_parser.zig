@@ -334,7 +334,7 @@ test "parse level five gravity wells" {
     try std.testing.expectEqual(@as(usize, 1), level.gravity_wells.len);
 }
 
-test "parse level six moving walls" {
+test "parse level seven moving walls" {
     const gpa = std.testing.allocator;
     var level = try parseText(gpa, 1600, 900, levels.catalog[5].source);
     defer level.deinit();
