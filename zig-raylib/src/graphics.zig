@@ -11,6 +11,8 @@ const wind_right_png = @embedFile("../assets/wind_right.png");
 const wind_left_png = @embedFile("../assets/wind_left.png");
 const wind_up_png = @embedFile("../assets/wind_up.png");
 const wind_down_png = @embedFile("../assets/wind_down.png");
+const sand_png = @embedFile("../assets/sand.png");
+const water_png = @embedFile("../assets/water.png");
 
 pub const Graphics = struct {
     grass: [2]rl.Texture2D,
@@ -23,6 +25,8 @@ pub const Graphics = struct {
     wind_left: rl.Texture2D,
     wind_up: rl.Texture2D,
     wind_down: rl.Texture2D,
+    sand: rl.Texture2D,
+    water: rl.Texture2D,
 
     const Self = @This();
 
@@ -38,6 +42,8 @@ pub const Graphics = struct {
             .wind_left = try loadTexture(wind_left_png),
             .wind_up = try loadTexture(wind_up_png),
             .wind_down = try loadTexture(wind_down_png),
+            .sand = try loadTexture(sand_png),
+            .water = try loadTexture(water_png),
         };
     }
 
@@ -52,6 +58,8 @@ pub const Graphics = struct {
         rl.UnloadTexture(self.wind_left);
         rl.UnloadTexture(self.wind_up);
         rl.UnloadTexture(self.wind_down);
+        rl.UnloadTexture(self.sand);
+        rl.UnloadTexture(self.water);
         self.* = undefined;
     }
 
