@@ -9,6 +9,8 @@ const SAMPLE_SIZE = 10.0;
 const STOP_SPEED = 0.35;
 const FRICTION = 0.8;
 const BUMPER_BOOST = 1.45;
+const GRAVITY_RADIUS_CELLS = 9.0;
+const GRAVITY_ACCEL = 4.2;
 const SAND_FRICTION = 0.45;
 
 pub const BaseLevel = struct {
@@ -29,6 +31,7 @@ pub const BaseLevel = struct {
     worm_hole_radius: f32,
     worm_hole_jump: bool,
     bumper_radius: f32,
+    rolling: bool,
     shot_origin: rl.Vector2,
 
     const Self = @This();
@@ -61,6 +64,7 @@ pub const BaseLevel = struct {
             .worm_hole_radius = radius,
             .worm_hole_jump = false,
             .bumper_radius = cell_width * 0.55,
+            .rolling = false,
             .shot_origin = level.ball,
         };
     }
@@ -85,6 +89,7 @@ pub const BaseLevel = struct {
         } else {
             self.golf_ball_velocity = self.tickSubstep(self.golf_ball_velocity);
         }
+        self.golf_ball_velocity = self.applyGravity(self.golf_ball_velocity);
 
         if (self.finishTick()) return .menu;
         return .stay;
@@ -107,6 +112,7 @@ pub const BaseLevel = struct {
                     self.shot_origin = self.golf_ball;
                     self.golf_ball_velocity = .{ .x = drag.x - mouse.x, .y = drag.y - mouse.y };
                     self.count += 1;
+                    self.rolling = true;
                 }
                 self.drag_start_pos = null;
             }
@@ -153,6 +159,7 @@ pub const BaseLevel = struct {
             self.golf_ball = self.shot_origin;
             self.golf_ball_velocity = .{ .x = 0, .y = 0 };
             self.drag_start_pos = null;
+            self.rolling = false;
             return false;
         }
         const friction: f32 = if (self.overlapsTiles(self.level.sand)) SAND_FRICTION else FRICTION;
@@ -160,14 +167,33 @@ pub const BaseLevel = struct {
         self.golf_ball_velocity.y *= friction;
         if (velocityLength(self.golf_ball_velocity) <= STOP_SPEED) {
             self.golf_ball_velocity = .{ .x = 0, .y = 0 };
+            self.rolling = false;
         }
         if (!circlesOverlap(self.hole_pos, self.hole_radius, self.golf_ball, self.golf_radius)) return false;
         self.golf_ball = self.ball_start;
         self.golf_ball_velocity = .{ .x = 0, .y = 0 };
         self.count = 0;
         self.drag_start_pos = null;
+        self.rolling = false;
         self.shot_origin = self.ball_start;
         return true;
+    }
+
+    fn applyGravity(self: *const Self, velocity: rl.Vector2) rl.Vector2 {
+        if (!self.rolling) return velocity;
+        var v = velocity;
+        const radius = self.cell_width * GRAVITY_RADIUS_CELLS;
+        for (self.level.gravity_wells) |well| {
+            const dx = well.x - self.golf_ball.x;
+            const dy = well.y - self.golf_ball.y;
+            const dist = @sqrt(dx * dx + dy * dy);
+            if (dist < 1.0 or dist > radius) continue;
+            const falloff = 1.0 - dist / radius;
+            const accel = GRAVITY_ACCEL * falloff;
+            v.x += dx / dist * accel;
+            v.y += dy / dist * accel;
+        }
+        return v;
     }
 
     fn overlapsTiles(self: *const Self, tiles: []const rl.Vector2) bool {
@@ -276,6 +302,7 @@ pub const BaseLevel = struct {
         self.drawObstacles(graphics);
         self.drawBumpers(graphics);
         self.drawWormHoles(graphics);
+        self.drawGravityWells(graphics);
         self.drawHole(graphics);
         self.drawBall(graphics);
         self.drawAim();
@@ -311,6 +338,14 @@ pub const BaseLevel = struct {
             .y = self.golf_ball.y + (drag.y - mouse.y),
         };
         rl.DrawLineV(self.golf_ball, aim, rl.RED);
+    }
+
+    fn drawGravityWells(self: *const Self, graphics: *const Graphics) void {
+        const size = self.cell_width * 2.2;
+        const spin = @as(f32, @floatCast(rl.GetTime())) * 40.0;
+        for (self.level.gravity_wells) |well| {
+            Graphics.drawCentered(graphics.gravity, well, size, size, spin);
+        }
     }
 
     fn drawWormHoles(self: *const Self, graphics: *const Graphics) void {
@@ -362,8 +397,11 @@ pub const BaseLevel = struct {
         if (self.level.sand.len > 0 or self.level.water.len > 0) {
             drawHudText("Sand and water", 10, 58);
         }
+        if (self.level.gravity_wells.len > 0) {
+            drawHudText("Gravity well", 10, 82);
+        }
         if (self.level.bumpers.len > 0) {
-            drawHudText("Bumpers", 10, 82);
+            drawHudText("Bumpers", 10, 106);
         }
     }
 
