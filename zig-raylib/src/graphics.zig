@@ -14,6 +14,7 @@ const wind_down_png = @embedFile("../assets/wind_down.png");
 const mover_png = @embedFile("../assets/mover.png");
 const bumper_png = @embedFile("../assets/bumper.png");
 const gravity_png = @embedFile("../assets/gravity.png");
+const repulsor_png = @embedFile("../assets/repulsor.png");
 const sand_png = @embedFile("../assets/sand.png");
 const water_png = @embedFile("../assets/water.png");
 const chain_chomp_png = @embedFile("../assets/chain_chomp.png");
@@ -33,6 +34,7 @@ pub const Graphics = struct {
     mover: rl.Texture2D,
     bumper: rl.Texture2D,
     gravity: rl.Texture2D,
+    repulsor: rl.Texture2D,
     sand: rl.Texture2D,
     water: rl.Texture2D,
     chain_chomp: rl.Texture2D,
@@ -55,6 +57,7 @@ pub const Graphics = struct {
             .mover = try loadTexture(mover_png),
             .bumper = try loadTexture(bumper_png),
             .gravity = try loadTexture(gravity_png),
+            .repulsor = try loadTexture(repulsor_png),
             .sand = try loadTexture(sand_png),
             .water = try loadTexture(water_png),
             .chain_chomp = try loadTexture(chain_chomp_png),
@@ -76,6 +79,7 @@ pub const Graphics = struct {
         rl.UnloadTexture(self.mover);
         rl.UnloadTexture(self.bumper);
         rl.UnloadTexture(self.gravity);
+        rl.UnloadTexture(self.repulsor);
         rl.UnloadTexture(self.sand);
         rl.UnloadTexture(self.water);
         rl.UnloadTexture(self.chain_chomp);

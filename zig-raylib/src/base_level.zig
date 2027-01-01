@@ -14,6 +14,8 @@ const MOVER_SPEED = 1.7;
 const BUMPER_BOOST = 1.45;
 const GRAVITY_RADIUS_CELLS = 9.0;
 const GRAVITY_ACCEL = 4.2;
+const REPULSOR_RADIUS_CELLS = 9.0;
+const REPULSOR_ACCEL = 4.2;
 const SAND_FRICTION = 0.45;
 const CHOMP_CHAIN_CELLS = 5.6;
 const CHOMP_PATROL_SPEED = 1.7;
@@ -153,6 +155,7 @@ pub const BaseLevel = struct {
         self.chargeBallIfChompOverlaps();
         self.golf_ball_velocity = self.applyWind(self.golf_ball_velocity);
         self.golf_ball_velocity = self.applyGravity(self.golf_ball_velocity);
+        self.golf_ball_velocity = self.applyRepulsors(self.golf_ball_velocity);
 
         if (self.finishTick()) return .menu;
         return .stay;
@@ -326,6 +329,23 @@ pub const BaseLevel = struct {
             if (dist < 1.0 or dist > radius) continue;
             const falloff = 1.0 - dist / radius;
             const accel = GRAVITY_ACCEL * falloff;
+            v.x += dx / dist * accel;
+            v.y += dy / dist * accel;
+        }
+        return v;
+    }
+
+    fn applyRepulsors(self: *const Self, velocity: rl.Vector2) rl.Vector2 {
+        if (!self.rolling) return velocity;
+        var v = velocity;
+        const radius = self.cell_width * REPULSOR_RADIUS_CELLS;
+        for (self.level.repulsors) |well| {
+            const dx = self.golf_ball.x - well.x;
+            const dy = self.golf_ball.y - well.y;
+            const dist = @sqrt(dx * dx + dy * dy);
+            if (dist < 1.0 or dist > radius) continue;
+            const falloff = 1.0 - dist / radius;
+            const accel = REPULSOR_ACCEL * falloff;
             v.x += dx / dist * accel;
             v.y += dy / dist * accel;
         }
@@ -614,6 +634,7 @@ pub const BaseLevel = struct {
         self.drawBumpers(graphics);
         self.drawWormHoles(graphics);
         self.drawGravityWells(graphics);
+        self.drawRepulsors(graphics);
         self.drawHole(graphics);
         self.drawBall(graphics);
         self.drawAim();
@@ -656,6 +677,14 @@ pub const BaseLevel = struct {
         const spin = @as(f32, @floatCast(rl.GetTime())) * 40.0;
         for (self.level.gravity_wells) |well| {
             Graphics.drawCentered(graphics.gravity, well, size, size, spin);
+        }
+    }
+
+    fn drawRepulsors(self: *const Self, graphics: *const Graphics) void {
+        const size = self.cell_width * 2.2;
+        const spin = @as(f32, @floatCast(rl.GetTime())) * 40.0;
+        for (self.level.repulsors) |well| {
+            Graphics.drawCentered(graphics.repulsor, well, size, size, -spin);
         }
     }
 
@@ -778,6 +807,9 @@ pub const BaseLevel = struct {
         if (self.level.chain_poles.len > 0) {
             drawHudText("Chain chomp", 10, 178);
         }
+        if (self.level.repulsors.len > 0) {
+            drawHudText("Repulsor well", 10, 226);
+        }
     }
 
     fn drawFPS() void {
@@ -846,4 +878,66 @@ fn bounceOffCircle(self: *BaseLevel, center: rl.Vector2, radius: f32, velocity: 
         v.y -= (1.0 + restitution) * closing * ny;
     }
     return v;
+}
+
+test "repulsor pushes rolling ball away with linear falloff" {
+    const gpa = std.testing.allocator;
+    const info = for (levels.catalog) |entry| {
+        if (std.mem.eql(u8, entry.name, "Level 11")) break entry;
+    } else return error.LevelNotFound;
+
+    const level = try LevelParser.parseText(gpa, 1600, 900, info.source);
+    var base = BaseLevel{
+        .gpa = gpa,
+        .level = level,
+        .ball_start = level.ball,
+        .golf_ball = .{ .x = level.repulsors[0].x, .y = level.repulsors[0].y + 100.0 },
+        .golf_ball_velocity = .{ .x = 10.0, .y = 0.0 },
+        .hole_pos = level.hole,
+        .width = 1600,
+        .height = 900,
+        .drag_start_pos = null,
+        .count = 0,
+        .golf_radius = 8.5,
+        .hole_radius = 8.5,
+        .cell_width = LevelParser.cellWidth(1600),
+        .cell_height = LevelParser.cellHeight(900),
+        .worm_hole_radius = 8.5,
+        .worm_hole_jump = false,
+        .mover_pos = &.{},
+        .bumper_radius = 13.75,
+        .rolling = true,
+        .shot_origin = level.ball,
+        .chomps = &.{},
+        .chomp_radius = 15.5,
+        .pole_radius = 7.5,
+        .chain_radius = 140.0,
+        .rng = std.Random.DefaultPrng.init(0),
+    };
+    defer base.level.deinit();
+
+    const radius = base.cell_width * REPULSOR_RADIUS_CELLS;
+    const expected_vy = REPULSOR_ACCEL * (1.0 - 100.0 / radius);
+    const pushed = base.applyRepulsors(base.golf_ball_velocity);
+    try std.testing.expectApproxEqAbs(@as(f32, 10.0), pushed.x, 0.001);
+    try std.testing.expectApproxEqAbs(expected_vy, pushed.y, 0.001);
+
+    // Not rolling -> no push
+    base.rolling = false;
+    const stationary = base.applyRepulsors(.{ .x = 0.0, .y = 0.0 });
+    try std.testing.expectEqual(@as(f32, 0.0), stationary.x);
+    try std.testing.expectEqual(@as(f32, 0.0), stationary.y);
+
+    // Too close (< 1.0) -> skipped
+    base.rolling = true;
+    base.golf_ball = level.repulsors[0];
+    const at_center = base.applyRepulsors(.{ .x = 5.0, .y = 0.0 });
+    try std.testing.expectEqual(@as(f32, 5.0), at_center.x);
+    try std.testing.expectEqual(@as(f32, 0.0), at_center.y);
+
+    // Outside radius -> skipped
+    base.golf_ball = .{ .x = level.repulsors[0].x, .y = level.repulsors[0].y + radius + 5.0 };
+    const outside = base.applyRepulsors(.{ .x = 5.0, .y = 0.0 });
+    try std.testing.expectEqual(@as(f32, 5.0), outside.x);
+    try std.testing.expectEqual(@as(f32, 0.0), outside.y);
 }
