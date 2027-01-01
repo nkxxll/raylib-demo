@@ -9,6 +9,7 @@ const SAMPLE_SIZE = 10.0;
 const STOP_SPEED = 0.35;
 const FRICTION = 0.8;
 const BUMPER_BOOST = 1.45;
+const SAND_FRICTION = 0.45;
 
 pub const BaseLevel = struct {
     gpa: std.mem.Allocator,
@@ -28,6 +29,7 @@ pub const BaseLevel = struct {
     worm_hole_radius: f32,
     worm_hole_jump: bool,
     bumper_radius: f32,
+    shot_origin: rl.Vector2,
 
     const Self = @This();
 
@@ -59,6 +61,7 @@ pub const BaseLevel = struct {
             .worm_hole_radius = radius,
             .worm_hole_jump = false,
             .bumper_radius = cell_width * 0.55,
+            .shot_origin = level.ball,
         };
     }
 
@@ -101,6 +104,7 @@ pub const BaseLevel = struct {
             const mouse = rl.GetMousePosition();
             if (self.drag_start_pos) |drag| {
                 if (self.canShoot()) {
+                    self.shot_origin = self.golf_ball;
                     self.golf_ball_velocity = .{ .x = drag.x - mouse.x, .y = drag.y - mouse.y };
                     self.count += 1;
                 }
@@ -145,8 +149,15 @@ pub const BaseLevel = struct {
     }
 
     fn finishTick(self: *Self) bool {
-        self.golf_ball_velocity.x *= FRICTION;
-        self.golf_ball_velocity.y *= FRICTION;
+        if (self.overlapsTiles(self.level.water)) {
+            self.golf_ball = self.shot_origin;
+            self.golf_ball_velocity = .{ .x = 0, .y = 0 };
+            self.drag_start_pos = null;
+            return false;
+        }
+        const friction: f32 = if (self.overlapsTiles(self.level.sand)) SAND_FRICTION else FRICTION;
+        self.golf_ball_velocity.x *= friction;
+        self.golf_ball_velocity.y *= friction;
         if (velocityLength(self.golf_ball_velocity) <= STOP_SPEED) {
             self.golf_ball_velocity = .{ .x = 0, .y = 0 };
         }
@@ -155,7 +166,21 @@ pub const BaseLevel = struct {
         self.golf_ball_velocity = .{ .x = 0, .y = 0 };
         self.count = 0;
         self.drag_start_pos = null;
+        self.shot_origin = self.ball_start;
         return true;
+    }
+
+    fn overlapsTiles(self: *const Self, tiles: []const rl.Vector2) bool {
+        for (tiles) |tile| {
+            const rect = rl.Rectangle{
+                .x = tile.x,
+                .y = tile.y,
+                .width = self.cell_width,
+                .height = self.cell_height,
+            };
+            if (rl.CheckCollisionCircleRec(self.golf_ball, self.golf_radius, rect)) return true;
+        }
+        return false;
     }
 
     fn wallCollision(self: *Self, velocity: rl.Vector2) rl.Vector2 {
@@ -246,6 +271,8 @@ pub const BaseLevel = struct {
     pub fn draw(self: *const Self, graphics: *const Graphics) void {
         rl.ClearBackground(rl.GREEN);
         self.drawGrass(graphics);
+        self.drawTiles(graphics.sand, self.level.sand);
+        self.drawTiles(graphics.water, self.level.water);
         self.drawObstacles(graphics);
         self.drawBumpers(graphics);
         self.drawWormHoles(graphics);
@@ -302,6 +329,12 @@ pub const BaseLevel = struct {
         }
     }
 
+    fn drawTiles(self: *const Self, texture: rl.Texture2D, tiles: []const rl.Vector2) void {
+        for (tiles) |tile| {
+            Graphics.drawTile(texture, tile.x, tile.y, self.cell_width, self.cell_height);
+        }
+    }
+
     fn drawObstacles(self: *const Self, graphics: *const Graphics) void {
         for (self.level.obstacles) |obstacle| {
             Graphics.drawTile(graphics.wall, obstacle.x, obstacle.y, self.cell_width, self.cell_height);
@@ -326,8 +359,11 @@ pub const BaseLevel = struct {
 
     fn drawCount(self: *const Self) void {
         drawHudText(rl.TextFormat("Count: %d", self.count), 10, 10);
+        if (self.level.sand.len > 0 or self.level.water.len > 0) {
+            drawHudText("Sand and water", 10, 58);
+        }
         if (self.level.bumpers.len > 0) {
-            drawHudText("Bumpers", 10, 58);
+            drawHudText("Bumpers", 10, 82);
         }
     }
 

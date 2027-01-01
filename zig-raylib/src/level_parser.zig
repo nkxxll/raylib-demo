@@ -9,6 +9,8 @@ const Field = enum {
     obstacle,
     worm_hole,
     bumper,
+    sand,
+    water,
 };
 
 pub const ParseLevelError = error{
@@ -36,11 +38,15 @@ pub const Level = struct {
     obstacles: []rl.Vector2,
     worm_holes: ?WormHoles,
     bumpers: []rl.Vector2,
+    sand: []rl.Vector2,
+    water: []rl.Vector2,
     gpa: std.mem.Allocator,
 
     pub fn deinit(self: *Level) void {
         self.gpa.free(self.obstacles);
         self.gpa.free(self.bumpers);
+        self.gpa.free(self.sand);
+        self.gpa.free(self.water);
         self.* = undefined;
     }
 };
@@ -56,6 +62,10 @@ pub fn parseText(gpa: std.mem.Allocator, window_width: i32, window_height: i32, 
     const worm_holes = try findWormHoles(board, window_width, window_height);
     const bumpers = try findCenters(gpa, board, .bumper, window_width, window_height);
     errdefer gpa.free(bumpers);
+    const sand = try findTiles(gpa, board, .sand, window_width, window_height);
+    errdefer gpa.free(sand);
+    const water = try findTiles(gpa, board, .water, window_width, window_height);
+    errdefer gpa.free(water);
 
     return .{
         .ball = ball,
@@ -63,6 +73,8 @@ pub fn parseText(gpa: std.mem.Allocator, window_width: i32, window_height: i32, 
         .obstacles = obstacles,
         .worm_holes = worm_holes,
         .bumpers = bumpers,
+        .sand = sand,
+        .water = water,
         .gpa = gpa,
     };
 }
@@ -116,6 +128,8 @@ fn fieldFromChar(char: u8) ParseLevelError!Field {
         '*' => .ball,
         'o' => .worm_hole,
         'b' => .bumper,
+        's' => .sand,
+        'w' => .water,
         else => error.UnexpectedChar,
     };
 }
@@ -188,6 +202,22 @@ fn findCenters(
     return try list.toOwnedSlice(gpa);
 }
 
+fn findTiles(
+    gpa: std.mem.Allocator,
+    board: []const Field,
+    target: Field,
+    window_width: i32,
+    window_height: i32,
+) ParseLevelError![]rl.Vector2 {
+    var list = try std.ArrayList(rl.Vector2).initCapacity(gpa, 16);
+    errdefer list.deinit(gpa);
+    for (board, 0..) |field, index| {
+        if (field != target) continue;
+        try list.append(gpa, translateIndexToWindowPos(index, window_width, window_height, true));
+    }
+    return try list.toOwnedSlice(gpa);
+}
+
 pub fn cellWidth(window_width: i32) f32 {
     return @as(f32, @floatFromInt(window_width)) / @as(f32, @floatFromInt(grid_width));
 }
@@ -217,6 +247,8 @@ fn expectLevelBasics(level: Level, obstacle_count: usize, has_worm_holes: bool) 
     try std.testing.expect(level.obstacles.len == obstacle_count);
     try std.testing.expectEqual(has_worm_holes, level.worm_holes != null);
     try std.testing.expectEqual(@as(usize, 0), level.bumpers.len);
+    try std.testing.expectEqual(@as(usize, 0), level.sand.len);
+    try std.testing.expectEqual(@as(usize, 0), level.water.len);
 }
 
 test "parse level one ball and hole" {
@@ -247,9 +279,17 @@ test "parse level three wormholes" {
     try std.testing.expect(level.worm_holes != null);
 }
 
-test "parse level four bumpers" {
+test "parse level four sand and water" {
     const gpa = std.testing.allocator;
     var level = try parseText(gpa, 1600, 900, levels.catalog[3].source);
+    defer level.deinit();
+    try std.testing.expect(level.sand.len > 0);
+    try std.testing.expect(level.water.len > 0);
+}
+
+test "parse level five bumpers" {
+    const gpa = std.testing.allocator;
+    var level = try parseText(gpa, 1600, 900, levels.catalog[4].source);
     defer level.deinit();
     try std.testing.expect(level.bumpers.len >= 4);
 }
