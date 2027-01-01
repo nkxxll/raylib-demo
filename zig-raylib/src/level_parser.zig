@@ -10,6 +10,7 @@ const Field = enum {
     worm_hole,
     mover_h,
     mover_v,
+    bumper,
     gravity,
     sand,
     water,
@@ -47,6 +48,7 @@ pub const Level = struct {
     obstacles: []rl.Vector2,
     worm_holes: ?WormHoles,
     movers: []Mover,
+    bumpers: []rl.Vector2,
     gravity_wells: []rl.Vector2,
     sand: []rl.Vector2,
     water: []rl.Vector2,
@@ -55,6 +57,7 @@ pub const Level = struct {
     pub fn deinit(self: *Level) void {
         self.gpa.free(self.obstacles);
         self.gpa.free(self.movers);
+        self.gpa.free(self.bumpers);
         self.gpa.free(self.gravity_wells);
         self.gpa.free(self.sand);
         self.gpa.free(self.water);
@@ -73,6 +76,8 @@ pub fn parseText(gpa: std.mem.Allocator, window_width: i32, window_height: i32, 
     const worm_holes = try findWormHoles(board, window_width, window_height);
     const movers = try findMovers(gpa, board, window_width, window_height);
     errdefer gpa.free(movers);
+    const bumpers = try findCenters(gpa, board, .bumper, window_width, window_height);
+    errdefer gpa.free(bumpers);
     const gravity_wells = try findCenters(gpa, board, .gravity, window_width, window_height);
     errdefer gpa.free(gravity_wells);
     const sand = try findTiles(gpa, board, .sand, window_width, window_height);
@@ -86,6 +91,7 @@ pub fn parseText(gpa: std.mem.Allocator, window_width: i32, window_height: i32, 
         .obstacles = obstacles,
         .worm_holes = worm_holes,
         .movers = movers,
+        .bumpers = bumpers,
         .gravity_wells = gravity_wells,
         .sand = sand,
         .water = water,
@@ -143,6 +149,7 @@ fn fieldFromChar(char: u8) ParseLevelError!Field {
         'o' => .worm_hole,
         'h' => .mover_h,
         'k' => .mover_v,
+        'b' => .bumper,
         'g' => .gravity,
         's' => .sand,
         'w' => .water,
@@ -231,7 +238,7 @@ fn findCenters(
     window_width: i32,
     window_height: i32,
 ) ParseLevelError![]rl.Vector2 {
-    var list = try std.ArrayList(rl.Vector2).initCapacity(gpa, 4);
+    var list = try std.ArrayList(rl.Vector2).initCapacity(gpa, 8);
     errdefer list.deinit(gpa);
     for (board, 0..) |field, index| {
         if (field != target) continue;
@@ -285,6 +292,7 @@ fn expectLevelBasics(level: Level, obstacle_count: usize, has_worm_holes: bool) 
     try std.testing.expect(level.obstacles.len == obstacle_count);
     try std.testing.expectEqual(has_worm_holes, level.worm_holes != null);
     try std.testing.expectEqual(@as(usize, 0), level.movers.len);
+    try std.testing.expectEqual(@as(usize, 0), level.bumpers.len);
     try std.testing.expectEqual(@as(usize, 0), level.gravity_wells.len);
     try std.testing.expectEqual(@as(usize, 0), level.sand.len);
     try std.testing.expectEqual(@as(usize, 0), level.water.len);
@@ -334,9 +342,16 @@ test "parse level five gravity wells" {
     try std.testing.expectEqual(@as(usize, 1), level.gravity_wells.len);
 }
 
-test "parse level seven moving walls" {
+test "parse level six bumpers" {
     const gpa = std.testing.allocator;
     var level = try parseText(gpa, 1600, 900, levels.catalog[5].source);
+    defer level.deinit();
+    try std.testing.expect(level.bumpers.len >= 4);
+}
+
+test "parse level seven moving walls" {
+    const gpa = std.testing.allocator;
+    var level = try parseText(gpa, 1600, 900, levels.catalog[6].source);
     defer level.deinit();
     try std.testing.expect(level.movers.len > 0);
 }

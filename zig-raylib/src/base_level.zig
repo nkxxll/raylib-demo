@@ -10,6 +10,7 @@ const STOP_SPEED = 0.35;
 const FRICTION = 0.8;
 const MOVER_AMPLITUDE_CELLS = 3.5;
 const MOVER_SPEED = 1.7;
+const BUMPER_BOOST = 1.45;
 const GRAVITY_RADIUS_CELLS = 9.0;
 const GRAVITY_ACCEL = 4.2;
 const SAND_FRICTION = 0.45;
@@ -32,6 +33,7 @@ pub const BaseLevel = struct {
     worm_hole_radius: f32,
     worm_hole_jump: bool,
     mover_pos: []rl.Vector2,
+    bumper_radius: f32,
     rolling: bool,
     shot_origin: rl.Vector2,
 
@@ -68,6 +70,7 @@ pub const BaseLevel = struct {
             .worm_hole_radius = radius,
             .worm_hole_jump = false,
             .mover_pos = mover_pos,
+            .bumper_radius = cell_width * 0.55,
             .rolling = false,
             .shot_origin = level.ball,
         };
@@ -136,6 +139,7 @@ pub const BaseLevel = struct {
         v = self.wallCollision(v);
         v = self.obstacleCollision(v);
         v = self.moverCollision(v);
+        v = self.bumperCollision(v);
         return v;
     }
 
@@ -317,6 +321,34 @@ pub const BaseLevel = struct {
         return v;
     }
 
+    fn bumperCollision(self: *Self, velocity: rl.Vector2) rl.Vector2 {
+        var v = velocity;
+        for (self.level.bumpers) |bumper| {
+            if (!rl.CheckCollisionCircles(self.golf_ball, self.golf_radius, bumper, self.bumper_radius)) continue;
+            var dx = self.golf_ball.x - bumper.x;
+            var dy = self.golf_ball.y - bumper.y;
+            var dist = @sqrt(dx * dx + dy * dy);
+            if (dist < 0.001) {
+                dx = 1;
+                dy = 0;
+                dist = 1;
+            }
+            const nx = dx / dist;
+            const ny = dy / dist;
+            const min_dist = self.golf_radius + self.bumper_radius;
+            self.golf_ball.x = bumper.x + nx * min_dist;
+            self.golf_ball.y = bumper.y + ny * min_dist;
+            const closing = v.x * nx + v.y * ny;
+            if (closing < 0) {
+                v.x -= 2 * closing * nx;
+                v.y -= 2 * closing * ny;
+                v.x *= BUMPER_BOOST;
+                v.y *= BUMPER_BOOST;
+            }
+        }
+        return v;
+    }
+
     pub fn draw(self: *const Self, graphics: *const Graphics) void {
         rl.ClearBackground(rl.GREEN);
         self.drawGrass(graphics);
@@ -324,6 +356,7 @@ pub const BaseLevel = struct {
         self.drawTiles(graphics.water, self.level.water);
         self.drawObstacles(graphics);
         self.drawMovers(graphics);
+        self.drawBumpers(graphics);
         self.drawWormHoles(graphics);
         self.drawGravityWells(graphics);
         self.drawHole(graphics);
@@ -386,6 +419,13 @@ pub const BaseLevel = struct {
         }
     }
 
+    fn drawBumpers(self: *const Self, graphics: *const Graphics) void {
+        const size = self.bumper_radius * 2.2;
+        for (self.level.bumpers) |bumper| {
+            Graphics.drawCentered(graphics.bumper, bumper, size, size, 0);
+        }
+    }
+
     fn drawTiles(self: *const Self, texture: rl.Texture2D, tiles: []const rl.Vector2) void {
         for (tiles) |tile| {
             Graphics.drawTile(texture, tile.x, tile.y, self.cell_width, self.cell_height);
@@ -422,8 +462,11 @@ pub const BaseLevel = struct {
         if (self.level.gravity_wells.len > 0) {
             drawHudText("Gravity well", 10, 82);
         }
+        if (self.level.bumpers.len > 0) {
+            drawHudText("Bumpers", 10, 106);
+        }
         if (self.level.movers.len > 0) {
-            drawHudText("Moving walls", 10, 106);
+            drawHudText("Moving walls", 10, 130);
         }
     }
 
