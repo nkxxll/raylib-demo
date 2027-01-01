@@ -16,6 +16,7 @@ const bumper_png = @embedFile("../assets/bumper.png");
 const gravity_png = @embedFile("../assets/gravity.png");
 const sand_png = @embedFile("../assets/sand.png");
 const water_png = @embedFile("../assets/water.png");
+const ice_png = @embedFile("../assets/ice.png");
 const chain_chomp_png = @embedFile("../assets/chain_chomp.png");
 const pole_png = @embedFile("../assets/pole.png");
 
@@ -35,6 +36,7 @@ pub const Graphics = struct {
     gravity: rl.Texture2D,
     sand: rl.Texture2D,
     water: rl.Texture2D,
+    ice: rl.Texture2D,
     chain_chomp: rl.Texture2D,
     pole: rl.Texture2D,
 
@@ -57,6 +59,7 @@ pub const Graphics = struct {
             .gravity = try loadTexture(gravity_png),
             .sand = try loadTexture(sand_png),
             .water = try loadTexture(water_png),
+            .ice = try loadTexture(ice_png),
             .chain_chomp = try loadTexture(chain_chomp_png),
             .pole = try loadTexture(pole_png),
         };
@@ -78,6 +81,7 @@ pub const Graphics = struct {
         rl.UnloadTexture(self.gravity);
         rl.UnloadTexture(self.sand);
         rl.UnloadTexture(self.water);
+        rl.UnloadTexture(self.ice);
         rl.UnloadTexture(self.chain_chomp);
         rl.UnloadTexture(self.pole);
         self.* = undefined;

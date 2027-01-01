@@ -15,6 +15,7 @@ const BUMPER_BOOST = 1.45;
 const GRAVITY_RADIUS_CELLS = 9.0;
 const GRAVITY_ACCEL = 4.2;
 const SAND_FRICTION = 0.45;
+const ICE_FRICTION = 0.96;
 const CHOMP_CHAIN_CELLS = 5.6;
 const CHOMP_PATROL_SPEED = 1.7;
 const CHOMP_CHARGE_SPEED = 5.2;
@@ -273,7 +274,12 @@ pub const BaseLevel = struct {
             self.rolling = false;
             return false;
         }
-        const friction: f32 = if (self.overlapsTiles(self.level.sand)) SAND_FRICTION else FRICTION;
+        const friction: f32 = if (self.overlapsTiles(self.level.sand))
+            SAND_FRICTION
+        else if (self.overlapsTiles(self.level.ice))
+            ICE_FRICTION
+        else
+            FRICTION;
         self.golf_ball_velocity.x *= friction;
         self.golf_ball_velocity.y *= friction;
         if (velocityLength(self.golf_ball_velocity) <= STOP_SPEED) {
@@ -608,6 +614,7 @@ pub const BaseLevel = struct {
         self.drawWind(graphics);
         self.drawTiles(graphics.sand, self.level.sand);
         self.drawTiles(graphics.water, self.level.water);
+        self.drawTiles(graphics.ice, self.level.ice);
         self.drawObstacles(graphics);
         self.drawMovers(graphics);
         self.drawChainChomps(graphics);
@@ -778,6 +785,9 @@ pub const BaseLevel = struct {
         if (self.level.chain_poles.len > 0) {
             drawHudText("Chain chomp", 10, 178);
         }
+        if (self.level.ice.len > 0) {
+            drawHudText("Ice", 10, 202);
+        }
     }
 
     fn drawFPS() void {
@@ -846,4 +856,139 @@ fn bounceOffCircle(self: *BaseLevel, center: rl.Vector2, radius: f32, velocity: 
         v.y -= (1.0 + restitution) * closing * ny;
     }
     return v;
+}
+
+fn makeTestBaseLevel(gpa: std.mem.Allocator, level: LevelParser.Level) BaseLevel {
+    const cell_width = LevelParser.cellWidth(1600);
+    const radius = cell_width / 2 - 4;
+    return .{
+        .gpa = gpa,
+        .level = level,
+        .ball_start = level.ball,
+        .golf_ball = level.ball,
+        .golf_ball_velocity = .{ .x = 0, .y = 0 },
+        .hole_pos = level.hole,
+        .width = 1600,
+        .height = 900,
+        .drag_start_pos = null,
+        .count = 0,
+        .golf_radius = radius,
+        .hole_radius = radius,
+        .cell_width = cell_width,
+        .cell_height = LevelParser.cellHeight(900),
+        .worm_hole_radius = radius,
+        .worm_hole_jump = false,
+        .mover_pos = &.{},
+        .bumper_radius = cell_width * 0.55,
+        .rolling = false,
+        .shot_origin = level.ball,
+        .chomps = &.{},
+        .chomp_radius = cell_width * 0.62,
+        .pole_radius = cell_width * 0.30,
+        .chain_radius = cell_width * CHOMP_CHAIN_CELLS,
+        .rng = std.Random.DefaultPrng.init(0xC4A1_4C40),
+    };
+}
+
+test "surface friction priority: water resets, sand beats ice, ice beats grass" {
+    const gpa = std.testing.allocator;
+    const width = 1600;
+    const height = 900;
+    var buf: [LevelParser.grid_height * (LevelParser.grid_width + 1)]u8 = undefined;
+    var row: usize = 0;
+    while (row < LevelParser.grid_height) : (row += 1) {
+        const start = row * (LevelParser.grid_width + 1);
+        @memset(buf[start .. start + LevelParser.grid_width], '.');
+        buf[start + LevelParser.grid_width] = '\n';
+    }
+    const stride = LevelParser.grid_width + 1;
+    buf[10 * stride + 5] = '*';
+    buf[10 * stride + 60] = 'x';
+    // Adjacent sand (col 15) and ice (col 16), plus water (col 20) adjacent to ice (col 21).
+    buf[10 * stride + 15] = 's';
+    buf[10 * stride + 16] = 'i';
+    buf[10 * stride + 20] = 'w';
+    buf[10 * stride + 21] = 'i';
+
+    var parsed = try LevelParser.parseText(gpa, width, height, &buf);
+    defer parsed.deinit();
+    var bl = makeTestBaseLevel(gpa, parsed);
+    const cw = bl.cell_width;
+    const cy = 10.5 * bl.cell_height;
+
+    // Grass only
+    bl.golf_ball = .{ .x = 8.5 * cw, .y = cy };
+    bl.golf_ball_velocity = .{ .x = 10.0, .y = 0 };
+    _ = bl.finishTick();
+    try std.testing.expectApproxEqAbs(@as(f32, 10.0 * FRICTION), bl.golf_ball_velocity.x, 0.001);
+
+    // Ice only
+    bl.golf_ball = .{ .x = 16.5 * cw, .y = cy };
+    bl.golf_ball_velocity = .{ .x = 10.0, .y = 0 };
+    _ = bl.finishTick();
+    try std.testing.expectApproxEqAbs(@as(f32, 10.0 * ICE_FRICTION), bl.golf_ball_velocity.x, 0.001);
+
+    // Overlapping both sand (col 15) and ice (col 16) -> sand wins
+    bl.golf_ball = .{ .x = 16.0 * cw, .y = cy };
+    bl.golf_ball_velocity = .{ .x = 10.0, .y = 0 };
+    _ = bl.finishTick();
+    try std.testing.expectApproxEqAbs(@as(f32, 10.0 * SAND_FRICTION), bl.golf_ball_velocity.x, 0.001);
+
+    // Overlapping water (col 20) and ice (col 21) -> water resets to shot_origin
+    bl.shot_origin = .{ .x = 5.5 * cw, .y = cy };
+    bl.golf_ball = .{ .x = 21.0 * cw, .y = cy };
+    bl.golf_ball_velocity = .{ .x = 10.0, .y = 0 };
+    bl.rolling = true;
+    _ = bl.finishTick();
+    try std.testing.expectApproxEqAbs(bl.shot_origin.x, bl.golf_ball.x, 0.001);
+    try std.testing.expectEqual(@as(f32, 0), bl.golf_ball_velocity.x);
+    try std.testing.expect(!bl.rolling);
+}
+
+test "ball glides much farther on ice than on grass" {
+    const gpa = std.testing.allocator;
+    const width = 1600;
+    const height = 900;
+    var buf: [LevelParser.grid_height * (LevelParser.grid_width + 1)]u8 = undefined;
+    var row: usize = 0;
+    while (row < LevelParser.grid_height) : (row += 1) {
+        const start = row * (LevelParser.grid_width + 1);
+        @memset(buf[start .. start + LevelParser.grid_width], '.');
+        buf[start + LevelParser.grid_width] = '\n';
+    }
+    const stride = LevelParser.grid_width + 1;
+    buf[5 * stride + 2] = '*';
+    buf[30 * stride + 60] = 'x';
+    // Ice strip along row 15 from col 2 to col 58
+    var col: usize = 2;
+    while (col < 58) : (col += 1) {
+        buf[15 * stride + col] = 'i';
+    }
+
+    var parsed = try LevelParser.parseText(gpa, width, height, &buf);
+    defer parsed.deinit();
+    var bl = makeTestBaseLevel(gpa, parsed);
+    const start_x = 3.5 * bl.cell_width;
+
+    // Roll on grass (row 5)
+    bl.golf_ball = .{ .x = start_x, .y = 5.5 * bl.cell_height };
+    bl.golf_ball_velocity = .{ .x = 30.0, .y = 0 };
+    bl.rolling = true;
+    while (bl.rolling) {
+        bl.golf_ball.x += bl.golf_ball_velocity.x;
+        _ = bl.finishTick();
+    }
+    const grass_dist = bl.golf_ball.x - start_x;
+
+    // Roll on ice (row 15)
+    bl.golf_ball = .{ .x = start_x, .y = 15.5 * bl.cell_height };
+    bl.golf_ball_velocity = .{ .x = 30.0, .y = 0 };
+    bl.rolling = true;
+    while (bl.rolling) {
+        bl.golf_ball.x += bl.golf_ball_velocity.x;
+        _ = bl.finishTick();
+    }
+    const ice_dist = bl.golf_ball.x - start_x;
+
+    try std.testing.expect(ice_dist > grass_dist * 4.0);
 }

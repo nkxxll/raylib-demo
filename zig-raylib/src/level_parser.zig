@@ -18,6 +18,7 @@ const Field = enum {
     gravity,
     sand,
     water,
+    ice,
     chain_pole,
 };
 
@@ -65,6 +66,7 @@ pub const Level = struct {
     gravity_wells: []rl.Vector2,
     sand: []rl.Vector2,
     water: []rl.Vector2,
+    ice: []rl.Vector2,
     chain_poles: []rl.Vector2,
     gpa: std.mem.Allocator,
 
@@ -76,6 +78,7 @@ pub const Level = struct {
         self.gpa.free(self.gravity_wells);
         self.gpa.free(self.sand);
         self.gpa.free(self.water);
+        self.gpa.free(self.ice);
         self.gpa.free(self.chain_poles);
         self.* = undefined;
     }
@@ -102,6 +105,8 @@ pub fn parseText(gpa: std.mem.Allocator, window_width: i32, window_height: i32, 
     errdefer gpa.free(sand);
     const water = try findTiles(gpa, board, .water, window_width, window_height);
     errdefer gpa.free(water);
+    const ice = try findTiles(gpa, board, .ice, window_width, window_height);
+    errdefer gpa.free(ice);
     const chain_poles = try findCenters(gpa, board, .chain_pole, window_width, window_height);
     errdefer gpa.free(chain_poles);
 
@@ -116,6 +121,7 @@ pub fn parseText(gpa: std.mem.Allocator, window_width: i32, window_height: i32, 
         .gravity_wells = gravity_wells,
         .sand = sand,
         .water = water,
+        .ice = ice,
         .chain_poles = chain_poles,
         .gpa = gpa,
     };
@@ -179,6 +185,7 @@ fn fieldFromChar(char: u8) ParseLevelError!Field {
         'g' => .gravity,
         's' => .sand,
         'w' => .water,
+        'i' => .ice,
         'c' => .chain_pole,
         else => error.UnexpectedChar,
     };
@@ -348,6 +355,7 @@ fn expectLevelBasics(level: Level, obstacle_count: usize, has_worm_holes: bool) 
     try std.testing.expectEqual(@as(usize, 0), level.gravity_wells.len);
     try std.testing.expectEqual(@as(usize, 0), level.sand.len);
     try std.testing.expectEqual(@as(usize, 0), level.water.len);
+    try std.testing.expectEqual(@as(usize, 0), level.ice.len);
     try std.testing.expectEqual(@as(usize, 0), level.chain_poles.len);
 }
 
@@ -422,6 +430,21 @@ test "parse level nine chain chomps" {
     defer level.deinit();
     try std.testing.expect(level.chain_poles.len > 0);
     try std.testing.expect(level.obstacles.len > 0);
+}
+
+test "parse level ten ice tiles" {
+    const gpa = std.testing.allocator;
+    var found: ?levels.Info = null;
+    for (levels.catalog) |info| {
+        if (std.mem.eql(u8, info.path, "levels/level_ten.txt")) {
+            found = info;
+            break;
+        }
+    }
+    const info = found orelse return error.TestExpectedEqual;
+    var level = try parseText(gpa, 1600, 900, info.source);
+    defer level.deinit();
+    try std.testing.expect(level.ice.len > 0);
 }
 
 fn blankGrid(buf: *[grid_height * (grid_width + 1)]u8) []u8 {
