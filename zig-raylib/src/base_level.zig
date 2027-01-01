@@ -23,6 +23,7 @@ const CHOMP_KNOCK_SPEED = 34.0;
 const CHOMP_KNOCK_COOLDOWN = 18;
 const CHOMP_DRAW_SCALE = 2.55;
 const POLE_BOUNCE = 0.85;
+const GATE_PHASE_SECONDS: f64 = 1.2;
 
 const ChompMode = enum { patrol, charge, leave, gone };
 
@@ -193,10 +194,19 @@ pub const BaseLevel = struct {
         self.wormHoleJump();
         v = self.wallCollision(v);
         v = self.obstacleCollision(v);
+        if (gatesClosed()) v = self.gateCollision(v);
         v = self.moverCollision(v);
         v = self.bumperCollision(v);
         v = self.chainChompCollision(v);
         return v;
+    }
+
+    fn gatesClosed() bool {
+        return gatesClosedAt(rl.GetTime());
+    }
+
+    fn gatesClosedAt(time: f64) bool {
+        return @mod(time, GATE_PHASE_SECONDS * 2.0) < GATE_PHASE_SECONDS;
     }
 
     fn updateMovers(self: *Self) void {
@@ -400,6 +410,107 @@ pub const BaseLevel = struct {
             }
         }
         return v;
+    }
+
+    fn gateCollision(self: *Self, velocity: rl.Vector2) rl.Vector2 {
+        const Candidate = struct {
+            pos: rl.Vector2,
+            dist: f32,
+            horizontal: bool,
+            direction: f32,
+        };
+
+        var v = velocity;
+        const push_eps: f32 = 0.01;
+        for (self.level.gates) |gate| {
+            const rect = rl.Rectangle{
+                .x = gate.x,
+                .y = gate.y,
+                .width = self.cell_width,
+                .height = self.cell_height,
+            };
+            if (!rl.CheckCollisionCircleRec(self.golf_ball, self.golf_radius, rect)) continue;
+
+            const left_x = rect.x - self.golf_radius - push_eps;
+            const right_x = rect.x + rect.width + self.golf_radius + push_eps;
+            const up_y = rect.y - self.golf_radius - push_eps;
+            const down_y = rect.y + rect.height + self.golf_radius + push_eps;
+
+            const candidates = [_]Candidate{
+                .{
+                    .pos = .{ .x = left_x, .y = self.golf_ball.y },
+                    .dist = @abs(self.golf_ball.x - left_x),
+                    .horizontal = true,
+                    .direction = -1.0,
+                },
+                .{
+                    .pos = .{ .x = right_x, .y = self.golf_ball.y },
+                    .dist = @abs(right_x - self.golf_ball.x),
+                    .horizontal = true,
+                    .direction = 1.0,
+                },
+                .{
+                    .pos = .{ .x = self.golf_ball.x, .y = up_y },
+                    .dist = @abs(self.golf_ball.y - up_y),
+                    .horizontal = false,
+                    .direction = -1.0,
+                },
+                .{
+                    .pos = .{ .x = self.golf_ball.x, .y = down_y },
+                    .dist = @abs(down_y - self.golf_ball.y),
+                    .horizontal = false,
+                    .direction = 1.0,
+                },
+            };
+
+            var best_clear: ?Candidate = null;
+            var best_any = candidates[0];
+            for (candidates) |candidate| {
+                if (candidate.dist < best_any.dist) best_any = candidate;
+                if (self.isPositionClearOfSolid(candidate.pos)) {
+                    if (best_clear == null or candidate.dist < best_clear.?.dist) {
+                        best_clear = candidate;
+                    }
+                }
+            }
+
+            const chosen = best_clear orelse best_any;
+            self.golf_ball = chosen.pos;
+            if (chosen.horizontal) {
+                if (v.x * chosen.direction < 0.0) v.x = -v.x;
+            } else {
+                if (v.y * chosen.direction < 0.0) v.y = -v.y;
+            }
+        }
+        return v;
+    }
+
+    fn isPositionClearOfSolid(self: *const Self, pos: rl.Vector2) bool {
+        const max_x = @as(f32, @floatFromInt(self.width)) - self.golf_radius;
+        const max_y = @as(f32, @floatFromInt(self.height)) - self.golf_radius;
+        if (pos.x < self.golf_radius or pos.x > max_x or pos.y < self.golf_radius or pos.y > max_y) {
+            return false;
+        }
+        const test_radius = @max(0.0, self.golf_radius - 0.05);
+        for (self.level.obstacles) |obstacle| {
+            const rect = rl.Rectangle{
+                .x = obstacle.x,
+                .y = obstacle.y,
+                .width = self.cell_width,
+                .height = self.cell_height,
+            };
+            if (rl.CheckCollisionCircleRec(pos, test_radius, rect)) return false;
+        }
+        for (self.level.gates) |gate| {
+            const rect = rl.Rectangle{
+                .x = gate.x,
+                .y = gate.y,
+                .width = self.cell_width,
+                .height = self.cell_height,
+            };
+            if (rl.CheckCollisionCircleRec(pos, test_radius, rect)) return false;
+        }
+        return true;
     }
 
     fn bumperCollision(self: *Self, velocity: rl.Vector2) rl.Vector2 {
@@ -608,6 +719,7 @@ pub const BaseLevel = struct {
         self.drawWind(graphics);
         self.drawTiles(graphics.sand, self.level.sand);
         self.drawTiles(graphics.water, self.level.water);
+        self.drawGates(graphics);
         self.drawObstacles(graphics);
         self.drawMovers(graphics);
         self.drawChainChomps(graphics);
@@ -742,6 +854,11 @@ pub const BaseLevel = struct {
         }
     }
 
+    fn drawGates(self: *const Self, graphics: *const Graphics) void {
+        const texture = if (gatesClosed()) graphics.gate_closed else graphics.gate_open;
+        self.drawTiles(texture, self.level.gates);
+    }
+
     fn drawHole(self: *const Self, graphics: *const Graphics) void {
         const hole_size = self.cell_width * 1.05;
         Graphics.drawCentered(graphics.hole, self.hole_pos, hole_size, hole_size, 0);
@@ -777,6 +894,9 @@ pub const BaseLevel = struct {
         }
         if (self.level.chain_poles.len > 0) {
             drawHudText("Chain chomp", 10, 178);
+        }
+        if (self.level.gates.len > 0) {
+            drawHudText("Timed gates", 10, 250);
         }
     }
 
@@ -846,4 +966,99 @@ fn bounceOffCircle(self: *BaseLevel, center: rl.Vector2, radius: f32, velocity: 
         v.y -= (1.0 + restitution) * closing * ny;
     }
     return v;
+}
+
+fn initTestLevel(gpa: std.mem.Allocator) !BaseLevel {
+    const source = blk: {
+        for (levels.catalog) |entry| {
+            if (std.mem.eql(u8, entry.name, "Level 12")) break :blk entry.source;
+        }
+        break :blk levels.catalog[levels.catalog.len - 1].source;
+    };
+    const width: i32 = 1600;
+    const height: i32 = 900;
+    const cell_width = LevelParser.cellWidth(width);
+    const level = try LevelParser.parseText(gpa, width, height, source);
+    const radius = cell_width / 2 - 4;
+    return .{
+        .gpa = gpa,
+        .level = level,
+        .ball_start = level.ball,
+        .golf_ball = level.ball,
+        .golf_ball_velocity = .{ .x = 0, .y = 0 },
+        .hole_pos = level.hole,
+        .width = width,
+        .height = height,
+        .drag_start_pos = null,
+        .count = 0,
+        .golf_radius = radius,
+        .hole_radius = radius,
+        .cell_width = cell_width,
+        .cell_height = LevelParser.cellHeight(height),
+        .worm_hole_radius = radius,
+        .worm_hole_jump = false,
+        .mover_pos = try gpa.alloc(rl.Vector2, 0),
+        .bumper_radius = cell_width * 0.55,
+        .rolling = false,
+        .shot_origin = level.ball,
+        .chomps = try gpa.alloc(ChainChomp, 0),
+        .chomp_radius = cell_width * 0.62,
+        .pole_radius = cell_width * 0.30,
+        .chain_radius = cell_width * CHOMP_CHAIN_CELLS,
+        .rng = std.Random.DefaultPrng.init(0xC4A1_4C40),
+    };
+}
+
+test "gates alternate closed and open every 1.2 seconds" {
+    try std.testing.expect(BaseLevel.gatesClosedAt(0.0));
+    try std.testing.expect(BaseLevel.gatesClosedAt(0.6));
+    try std.testing.expect(BaseLevel.gatesClosedAt(1.199));
+    try std.testing.expect(!BaseLevel.gatesClosedAt(1.2));
+    try std.testing.expect(!BaseLevel.gatesClosedAt(2.0));
+    try std.testing.expect(!BaseLevel.gatesClosedAt(2.399));
+    try std.testing.expect(BaseLevel.gatesClosedAt(2.4));
+    try std.testing.expect(!BaseLevel.gatesClosedAt(3.6));
+}
+
+test "closed gate reflects approaching ball" {
+    const gpa = std.testing.allocator;
+    var base = try initTestLevel(gpa);
+    defer base.deinit();
+
+    const mid_gate = base.level.gates[base.level.gates.len / 2];
+    base.golf_ball = .{
+        .x = mid_gate.x - base.golf_radius + 3.0,
+        .y = mid_gate.y + base.cell_height / 2.0,
+    };
+    const reflected = base.gateCollision(.{ .x = 8.0, .y = 1.5 });
+    try std.testing.expect(reflected.x < 0.0);
+    try std.testing.expectApproxEqAbs(@as(f32, -8.0), reflected.x, 0.001);
+    try std.testing.expectApproxEqAbs(@as(f32, 1.5), reflected.y, 0.001);
+    try std.testing.expect(!base.overlapsTiles(base.level.gates));
+}
+
+test "closing gate pushes resting ball out cleanly without oscillation" {
+    const gpa = std.testing.allocator;
+    var base = try initTestLevel(gpa);
+    defer base.deinit();
+
+    const mid_gate = base.level.gates[base.level.gates.len / 2];
+    // Place ball resting near the vertical seam between two adjacent gate tiles.
+    base.golf_ball = .{
+        .x = mid_gate.x + base.cell_width / 2.0 - 1.0,
+        .y = mid_gate.y + base.cell_height - 1.0,
+    };
+
+    var v = base.gateCollision(.{ .x = 0, .y = 0 });
+    try std.testing.expectApproxEqAbs(@as(f32, 0.0), v.x, 0.001);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.0), v.y, 0.001);
+    try std.testing.expect(!base.overlapsTiles(base.level.gates));
+    try std.testing.expect(!base.overlapsTiles(base.level.obstacles));
+
+    const settled = base.golf_ball;
+    for (0..30) |_| {
+        v = base.gateCollision(v);
+        try std.testing.expectApproxEqAbs(settled.x, base.golf_ball.x, 0.001);
+        try std.testing.expectApproxEqAbs(settled.y, base.golf_ball.y, 0.001);
+    }
 }

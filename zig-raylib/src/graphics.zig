@@ -18,6 +18,8 @@ const sand_png = @embedFile("../assets/sand.png");
 const water_png = @embedFile("../assets/water.png");
 const chain_chomp_png = @embedFile("../assets/chain_chomp.png");
 const pole_png = @embedFile("../assets/pole.png");
+const gate_closed_png = @embedFile("../assets/gate_closed.png");
+const gate_open_png = @embedFile("../assets/gate_open.png");
 
 pub const Graphics = struct {
     grass: [2]rl.Texture2D,
@@ -37,6 +39,8 @@ pub const Graphics = struct {
     water: rl.Texture2D,
     chain_chomp: rl.Texture2D,
     pole: rl.Texture2D,
+    gate_closed: rl.Texture2D,
+    gate_open: rl.Texture2D,
 
     const Self = @This();
 
@@ -59,6 +63,8 @@ pub const Graphics = struct {
             .water = try loadTexture(water_png),
             .chain_chomp = try loadTexture(chain_chomp_png),
             .pole = try loadTexture(pole_png),
+            .gate_closed = try loadTexture(gate_closed_png),
+            .gate_open = try loadTexture(gate_open_png),
         };
     }
 
@@ -80,6 +86,8 @@ pub const Graphics = struct {
         rl.UnloadTexture(self.water);
         rl.UnloadTexture(self.chain_chomp);
         rl.UnloadTexture(self.pole);
+        rl.UnloadTexture(self.gate_closed);
+        rl.UnloadTexture(self.gate_open);
         self.* = undefined;
     }
 
